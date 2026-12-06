@@ -67,21 +67,22 @@ function setupConn(c) {
   });
 }
 function onNet(m, c) {
-  if (net.host && ['state', 'revive', 'bye', 'call'].includes(m.type)) netSend(m, c);   // pass it on
+  if (net.host && ['state', 'revive', 'bye', 'call', 'ball', 'wb'].includes(m.type)) netSend(m, c);   // pass it on
   switch (m.type) {
     case 'hello':
       if (!net.host) break;
-      c.send({ type: 'welcome', color: net.colors++ % SUIT_COLORS.length, items: snapItems(), shift: snapShift(), puddles: puddles.map(p => [p.x, p.z, p.s, p.foam ? 1 : 0, p.y || 0, p.water ? 1 : 0]) });
+      c.send({ type: 'welcome', color: net.colors++ % SUIT_COLORS.length, items: snapItems(), shift: snapShift(), puddles: puddles.map(p => [p.x, p.z, p.s, p.foam ? 1 : 0, p.y || 0, p.water ? 1 : 0]), wb: wbSnap(), alarm: ALARM.on });
       toast('🧪 ' + m.name + ' joined the lab!', 3);
       break;
     case 'welcome':
       local.color = m.color; applyItems(m.items); applyShift(m.shift);
       for (const [x, z, s, foam, y, w] of m.puddles || []) addPuddle(x, z, s, foam, y || 0, !!w);
+      wbLoad(m.wb); if (m.alarm) setAlarm(true);
       break;
     case 'state': {
       let R = remotes.get(m.id);
       if (!R) { R = { id: m.id, name: m.name, av: makeSuit(SUIT_COLORS[m.color % SUIT_COLORS.length]), tag: document.createElement('div') }; R.tag.className = 'tag'; R.tag.textContent = m.name; $('labels').appendChild(R.tag); remotes.set(m.id, R); }
-      Object.assign(R, { name: m.name, x: m.x, y: m.y, z: m.z, yaw: m.yaw, speed: m.speed, ko: m.ko, hold: m.hold, suit: m.suit });
+      Object.assign(R, { name: m.name, x: m.x, y: m.y, z: m.z, yaw: m.yaw, speed: m.speed, ko: m.ko, hold: m.hold, carry: m.carry, suit: m.suit });
       PLAYERS.set(m.id, { id: m.id, name: m.name, x: m.x, y: m.y, z: m.z, speed: m.speed, ko: m.ko, suit: m.suit });
       if (net.host && m.hold) hostHold(m.id, { id: m.hold, x: m.hx, y: m.hy, z: m.hz, ry: m.hry });
       break;
@@ -93,6 +94,8 @@ function onNet(m, c) {
     case 'ev': if (!net.host) handleEv(m.e); break;
     case 'shift': if (!net.host) applyShift(m.s); break;
     case 'fac': if (!net.host) facApply(m.s); break;
+    case 'ball': ballNetGet(m); break;
+    case 'wb': wbApply(m.o); break;
     default: if (net.host) hostIntent(m.from, m);
   }
 }
@@ -101,7 +104,7 @@ function sendState() {
   if (!net.on) return;
   const it = heldItem();
   netSend({ type: 'state', id: local.id, name: local.name, color: local.color, x: +local.pos.x.toFixed(2), y: +local.pos.y.toFixed(2), z: +local.pos.z.toFixed(2), yaw: +local.yaw.toFixed(2),
-    speed: +local.speed.toFixed(1), ko: local.ko, hold: local.hold, suit: local.suit, hx: it && it.x, hy: it && it.y, hz: it && it.z, hry: it && it.ry });
+    speed: +local.speed.toFixed(1), ko: local.ko, hold: local.hold, carry: FX.mine && FX.mine.p ? 2 : (local.hold || BALL.held || ROD.hand) ? 1 : 0, suit: local.suit, hx: it && it.x, hy: it && it.y, hz: it && it.z, hry: it && it.ry });
 }
 function updateRemotes(dt) {
   for (const R of remotes.values()) {

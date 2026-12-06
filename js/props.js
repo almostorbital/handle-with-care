@@ -49,7 +49,8 @@ const BALL = { m: null, v: V3(), held: false, R: 0.2, dt: 0, charge: -1, hit: fa
 const BALLS = [BALL];   // every basketball. Picking one up swaps it into BALL, so BALL is always the one you hold
 // pick up the ball whose mesh this is: if it isn't BALL, it and BALL swap places (meshes and motion), then BALL is grabbed
 function grabBall(mesh) {
-  if (BALL.held) return; const X = BALLS.find(b => b.m === mesh);
+  if (BALL.held) return; if (mesh.userData.rh && mesh.userData.own !== local.id) { toast('🏀 Someone else has that ball', 1.5); return; }
+  const X = BALLS.find(b => b.m === mesh);
   if (X && X !== BALL) for (const k of ['m', 'v', 'ce', 'lastY', 'rest']) [X[k], BALL[k]] = [BALL[k], X[k]];
   ballGrab();
 }
@@ -63,7 +64,7 @@ function makeBall() {
     for (const x0 of [0, W / 2]) { c.beginPath(); for (let y = 0; y <= H; y += 4) { const x = x0 + W / 4 + Math.sin(y / H * Math.PI) * W * 0.17; y ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); }
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(BALL.R, 24, 16), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 }));
-  const Sp = R['SPAWN']; m.position.set(-13.2, Sp.y + BALL.R, -20.2); scene.add(m); BALL.m = m;
+  const Sp = R['SPAWN']; m.position.set(-13.2, Sp.y + BALL.R, -20.2); scene.add(m); BALL.m = m; m.userData.bid = 0;
   addControl(m.position, () => BALL.held ? '' : '🏀 BASKETBALL<br><span class="k">E</span> pick it up', () => grabBall(m), 2.4, true);
 }
 // ---------- a ball rack in the room at the top of the stairs (EAST HALL): a steel cart, three rows of four balls, every one real ----------
@@ -80,12 +81,12 @@ function makeBallRack() {
   block(R['EAST HALL'].x0 + 0.12, RACK.x + hw + 0.1, RACK.z - L / 2 - 0.03, RACK.z + L / 2 + 0.03, UP + top + 0.08, { y0: UP });
   for (let k = 0; k < RACK.rows; k++) for (let i = 0; i < RACK.per; i++) {
     const m = BALL.m.clone(); m.position.set(RACK.x, UP + y0 + k * dy, RACK.z - L / 2 + 0.05 + r + i * 2 * r); m.rotation.set(rand(0, 6), rand(0, 6), 0); scene.add(m);
-    BALLS.push({ m, v: V3(), held: false, rest: true, ce: 0 });
+    m.userData = { bid: BALLS.length }; BALLS.push({ m, v: V3(), held: false, rest: true, ce: 0 });
     addControl(m.position, () => BALL.held ? '' : '🏀 BASKETBALL<br><span class="k">E</span> take one', () => grabBall(m), 2.4, true);
   }
 }
 function shotMissed() { if (SHOTS.t >= 0) { SHOTS.t = -1; SHOTS.streak = 0; SHOTS.last = 'MISS'; } }
-function ballGrab() { shotMissed(); BALL.held = true; BALL.rest = false; BALL.v.set(0, 0, 0); BALL.amp = 0; BALL.ph = 0; sfx.pick(); }
+function ballGrab() { shotMissed(); BALL.m.userData.own = local.id; BALL.held = true; BALL.rest = false; BALL.v.set(0, 0, 0); BALL.amp = 0; BALL.ph = 0; sfx.pick(); }
 function ballLetGo(speed, lift) {
   const f = camera.getWorldDirection(V3()); BALL.held = false; BALL.rest = false; ballCharge(-1);
   BALL.v.copy(f).multiplyScalar(speed); BALL.v.y += lift; if (speed > 3) sfx.whoosh();
@@ -126,6 +127,21 @@ function animHeldBall(dt) {
   if (s > 0.9 && !BALL.hit) { BALL.hit = true; sfx.thud(); } if (s < 0.5) BALL.hit = false;
   m.position.copy(hold); m.position.y = hold.y + (fl - hold.y) * s;
   BALL.spin = BALL.drib ? (BALL.spin || 0) - dt * 9 : 0; m.rotation.set(BALL.spin, yw, 0, 'YXZ');   // the same side always faces you
+}
+// co-op: whoever last touched a ball runs it and sends where it is, 15 times a second (and once more when it stops)
+function ballNetSend(dt) {
+  if (!net.on || (ballNetSend.t = (ballNetSend.t || 0) - dt) > 0) return; ballNetSend.t = 1 / 15;
+  for (const b of BALLS) {
+    const U = b.m && b.m.userData; if (!U || U.own !== local.id) continue;
+    const held = b === BALL && BALL.held, rest = !held && b.rest; if (rest && U.sentRest) continue; U.sentRest = rest;
+    const p = b.m.position; netSend({ type: 'ball', id: U.bid, p: [+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)], v: [+b.v.x.toFixed(2), +b.v.y.toFixed(2), +b.v.z.toFixed(2)], h: held ? 1 : 0, r: rest ? 1 : 0 });
+  }
+}
+function ballNetGet(m) {
+  const b = BALLS.find(b => b.m && b.m.userData.bid === m.id); if (!b) return;
+  if (b === BALL && BALL.held) return;   // it's in your hands
+  const U = b.m.userData; U.own = m.from; U.tp = V3(m.p[0], m.p[1], m.p[2]); U.tv = V3(m.v[0], m.v[1], m.v[2]); U.rh = m.h; U.rr = m.r; U.sentRest = false;
+  b.v.copy(U.tv); b.rest = !!m.r;
 }
 // ---------- the basketball hoop on the spawn room's north wall: backboard, rim and net. The ball bounces off the rim and board; a basket says so ----------
 const HOOP = { c: null, rr: 0.38, tube: 0.013 };
@@ -195,7 +211,32 @@ function ballCeil(x, z, y, b) {
 }
 function animBall(dt) {
   if (SHOTS.t >= 0 && (SHOTS.t += dt) > 5) shotMissed();   // no basket within 5 s: a miss
-  for (const b of BALLS) if (b.m && !b.held && !b.rest) stepBall(b, dt);   // balls lying still (on the rack, or stopped) sleep
+  // people walking into a ball knock it along: it's pushed out of their way and takes their speed (a bit more: a kick)
+  const PV = animBall.pv || (animBall.pv = new Map());
+  for (const P of PLAYERS.values()) {
+    const o = PV.get(P.id), vx = o && dt ? (P.x - o.x) / dt : 0, vz = o && dt ? (P.z - o.z) / dt : 0; PV.set(P.id, { x: P.x, z: P.z });
+    if (P.ko > 0 || P.id !== local.id) continue;   // in co-op each player's own screen does their pushing, and sends the ball on
+    for (const b of BALLS) {
+      if (!b.m || b.held) continue; const p = b.m.position, py = P.y || 0;
+      if (p.y < py - 0.1 || p.y > py + 1.0) continue;   // over your head (or under your feet): no touch
+      let nx = p.x - P.x, nz = p.z - P.z; const d = Math.hypot(nx, nz), R = 0.32 + BALL.R;
+      if (d >= R || d < 1e-4) continue; nx /= d; nz /= d;
+      const q = { x: P.x + nx * R, z: P.z + nz * R }; pushOut(q, BALL.R, p.y); p.x = q.x; p.z = q.z;
+      const into = vx * nx + vz * nz, vn = b.v.x * nx + b.v.z * nz;
+      if (into > 0.2 && vn < into * 1.3) { b.v.x += (into * 1.3 - vn) * nx; b.v.z += (into * 1.3 - vn) * nz; b.v.y = Math.max(b.v.y, into * 0.15); if (into > 2.5) sfx.thud(); }
+      if (b.m.userData.rh && b.m.userData.own !== local.id) continue;   // someone's holding it
+      b.rest = false; b.m.userData.own = local.id;
+    }
+  }
+  for (const b of BALLS) {
+    const U = b.m && b.m.userData; if (!U) continue;
+    if (net.on && U.own && U.own !== local.id && U.tp) {   // someone else has this ball moving: follow what they send
+      if (!U.rh && !U.rr) U.tp.addScaledVector(U.tv, dt);
+      b.m.position.lerp(U.tp, Math.min(1, dt * 14)); continue;
+    }
+    if (!b.held && !b.rest) stepBall(b, dt);   // balls lying still (on the rack, or stopped) sleep
+  }
+  ballNetSend(dt);
 }
 function stepBall(b, dt) {
   const m = b.m, r = BALL.R, v = b.v, p = m.position;
@@ -341,7 +382,7 @@ async function placeProps() {
     pl.position.set((bb.min.x + bb.max.x) / 2, Sp.y + 0.75 + 0.85, bb.min.z - 0.004); pl.rotation.y = Math.PI; scene.add(pl);
     Object.assign(BOARD, { pl, cv, tex, n: V3(0, 0, -1), t: V3(-1, 0, 0) });   // n: out of the board, t: along it
     addControl(pl.position.clone(), () => 'WHITEBOARD<br><span class="k">Hold click</span> write · <span class="k">Right click</span> rub out · <span class="k">E</span> wipe it clean',
-      () => { cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); tex.needsUpdate = true; }, 3.2, true);
+      () => wbDo({ k: 'clear' }), 3.2, true);
   }
   // --- a poster on the spawn room wall ---
   if (BARE_MAP) {
@@ -859,13 +900,23 @@ function animBoard() {
   if (BOARD.down === 2) {   // wipe where the felt is, sweeping from where it was: each pass only fades the ink a bit, like a real eraser
     const pxX = BOARD.cv.width / 2.78, pxY = BOARD.cv.height / 1.63, r = rubAt || { wig: 0, L: 0.14, W: 0.05 };
     const w = r.L * pxX * 0.95, h = r.W * pxY * 0.95, cx = p[0] + r.wig * pxX, last = BOARD.rubLast || [cx, p[1]];   // the board's +z is the canvas's +x
-    c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 0.3; c.fillStyle = '#000';
-    for (let k = 0; k <= 4; k++) { const x = last[0] + (cx - last[0]) * k / 4, y = last[1] + (p[1] - last[1]) * k / 4; c.fillRect(x - w / 2, y - h / 2, w, h); }
-    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; BOARD.rubLast = [cx, p[1]];
+    wbDo({ k: 'rub', a: last.map(Math.round), b: [Math.round(cx), Math.round(p[1])], w: Math.round(w), h: Math.round(h) }); BOARD.rubLast = [cx, p[1]];
   }
-  else { c.strokeStyle = '#111111'; c.lineWidth = 7; c.lineCap = c.lineJoin = 'round'; c.beginPath(); const a = BOARD.last || p; c.moveTo(a[0], a[1]); c.lineTo(p[0] + 0.01, p[1]); c.stroke(); BOARD.last = p; }
+  else { const a = BOARD.last || p; wbDo({ k: 'pen', a: a.map(v => +v.toFixed(1)), b: p.map(v => +v.toFixed(1)) }); BOARD.last = p; }
+}
+function wbApply(o) {   // one mark on the whiteboard: a pen stroke, a rub of the eraser, or a wipe
+  if (!BOARD.cv) return; const c = BOARD.cv.getContext('2d');
+  if (o.k === 'clear') c.clearRect(0, 0, BOARD.cv.width, BOARD.cv.height);
+  else if (o.k === 'rub') {
+    c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 0.3; c.fillStyle = '#000';
+    for (let k = 0; k <= 4; k++) { const x = o.a[0] + (o.b[0] - o.a[0]) * k / 4, y = o.a[1] + (o.b[1] - o.a[1]) * k / 4; c.fillRect(x - o.w / 2, y - o.h / 2, o.w, o.h); }
+    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+  } else { c.strokeStyle = '#111111'; c.lineWidth = 7; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(o.a[0], o.a[1]); c.lineTo(o.b[0] + 0.01, o.b[1]); c.stroke(); }
   BOARD.tex.needsUpdate = true;
 }
+function wbDo(o) { wbApply(o); if (net.on) netSend({ type: 'wb', o }); }
+function wbSnap() { return BOARD.cv ? BOARD.cv.toDataURL('image/png') : ''; }   // the whole board, for someone joining
+function wbLoad(url) { if (!url || !BOARD.cv) return; const im = new Image(); im.onload = () => { const c = BOARD.cv.getContext('2d'); c.clearRect(0, 0, BOARD.cv.width, BOARD.cv.height); c.drawImage(im, 0, 0); BOARD.tex.needsUpdate = true; }; im.src = url; }
 
 // ---------- posters: drawn on a canvas, in the style of old plant safety posters (flat colours, big words), then aged ----------
 // the poster: words only, old print style, then worn

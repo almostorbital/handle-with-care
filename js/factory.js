@@ -149,10 +149,11 @@ function letGo(p, pid, how, vel) {
   p.h[i] = '';
   if (p.k === 'pole') {
     if (holderOf(p)) { p.fy = undefined; return; }   // the other person still has their end: yours drops (see the pole update)
-    if (how === 'set') { layPole(p); return; }
-    const a = polePt(p, 0), b = polePt(p, POLE_L);   // let go of it completely: both ends hit the floor
-    const va = Math.sqrt(2 * 9.81 * Math.max(0, a.y - floorAt(a.x, a.z, a.y))), vb = Math.sqrt(2 * 9.81 * Math.max(0, b.y - floorAt(b.x, b.z, b.y)));
-    layPole(p); poleDrop(p, va, vb); return;
+    // let go of it completely: it falls, bounces and rolls (poleFloor). Putting it down (E) lowers it to just off the floor first
+    p.st = 'floor'; p.fy = undefined; p.pa = null; poleFloor(p, 0);
+    if (how === 'set') for (const e of [p.pa, p.pb]) { const fl = floorAt(e.x, e.z, e.y + 0.3) + 0.05; if (e.y > fl + 0.25) { e.y = fl + 0.25; } }
+    for (const [e, o] of [[p.pa, p.pa0], [p.pb, p.pb0]]) { o.copy(e); if (vel) o.addScaledVector(vel, -1 / 60); }
+    return;
   }
   if (how === 'set') { p.st = 'floor'; p.ly = 1; p.y = floorAt(p.x, p.z, p.y) + KIND[p.k].ly; return; }
   if (p.k === 'crucible' && p.n) spill(p);   // dropped it: the melt goes everywhere
@@ -362,7 +363,8 @@ function facHost(dt) {
     if (!FX.parts.has(p.id)) continue;
     p.hitT = Math.max(0, (p.hitT || 0) - dt);
     for (let i = 0; i < 2; i++) if (p.h[i] && (!H[p.h[i]] || !PLAYERS.has(p.h[i]))) { if (!PLAYERS.has(p.h[i])) letGo(p, p.h[i], 'fall'); }
-    if (p.st === 'held') { if (p.k === 'pole') poleHeld(p, dt); else shortHeld(p, dt); }
+    if (p.st === 'held') { p.pa = null; if (p.k === 'pole') poleHeld(p, dt); else shortHeld(p, dt); }
+    else if (p.st === 'floor' && p.k === 'pole') poleFloor(p, dt);
     else if (p.st === 'fly') {
       p.vy -= 9.81 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       const q = { x: p.x, z: p.z }; pushOut(q, 0.2, p.y); if (q.x !== p.x) p.vx *= -0.3; if (q.z !== p.z) p.vz *= -0.3; p.x = q.x; p.z = q.z;
@@ -476,6 +478,10 @@ function poleHeld(p, dt) {
     }
     p.jam = 0;
     poleFrom(p, sh, Hp, sf, F);
+    for (let it = 0; it < 3; it++) {   // a bend or a step edge under it: the far end rides up so no part of it goes into the floor
+      const sk = rodSink(p); if (sk.d <= 0.002) break;
+      const tt = Math.max(0.15, Math.abs(sk.s - sh) / len); F.y += sk.d / tt; p.fy = F.y; p.fvy = 0; poleFrom(p, sh, Hp, sf, F);
+    }
     // dragging it along the floor scrapes it (the glass end most of all)
     const mv = Math.hypot(F.x - F0.x, F.z - F0.z);
     if (p.fy <= fl + 0.01 && mv > 0.002) {
@@ -489,6 +495,66 @@ function poleHeld(p, dt) {
     const b = poleBasis(p.ax, p.ay, p.az), c = polePt(p, 2.95).addScaledVector(b.z, 0.12);
     for (const q of [c.clone().addScaledVector(b.x, 0.6), c.clone().addScaledVector(b.x, -0.6)]) if (inWall(q.x, q.y, q.z)) { p.hitT = 0.7; hurt(p, 'crack', 0.18 + sp * 0.05, 'BUMPED'); break; }
   }
+}
+// a rod nobody is holding: two ends (verlet points) joined at POLE_L. Gravity, bounces, it slides along its length only with a shove
+// but rolls sideways easily, walls stop it, and anyone walking into it pushes it out of the way
+function poleFloor(p, dt) {
+  if (!p.pa) { p.pa = polePt(p, 0); p.pb = polePt(p, POLE_L); p.pa0 = p.pa.clone(); p.pb0 = p.pb.clone(); p.still = 0; }
+  const A = p.pa, B = p.pb, A0 = p.pa0, B0 = p.pb0;
+  // people walking into it shove it (and wake it up)
+  for (const P of PLAYERS.values()) {
+    if (P.ko > 0) continue; const py = P.y || 0, mid = (A.y + B.y) / 2;
+    if (mid < py - 0.3 || mid > py + 1.2) continue;
+    const ex = B.x - A.x, ez = B.z - A.z, L2 = ex * ex + ez * ez || 1, t = clamp(((P.x - A.x) * ex + (P.z - A.z) * ez) / L2, 0, 1);
+    const cx = A.x + ex * t, cz = A.z + ez * t; let nx = cx - P.x, nz = cz - P.z; const d = Math.hypot(nx, nz), R = 0.38;
+    if (d >= R) continue;
+    if (d < 1e-4) { nx = -ez; nz = ex; } const l = Math.hypot(nx, nz); nx /= l; nz /= l;
+    const push = (R - d) * 0.9;
+    A.x += nx * push * (1 - t) * 1.6; A.z += nz * push * (1 - t) * 1.6; B.x += nx * push * t * 1.6; B.z += nz * push * t * 1.6;
+    p.still = 0;
+  }
+  if (!dt || p.still > 1) return;
+  const n = 3, h = dt / n;
+  for (let k = 0; k < n; k++) {
+    for (const [E, O] of [[A, A0], [B, B0]]) {   // move each end: keep its speed, add gravity
+      const vx = E.x - O.x, vy = E.y - O.y, vz = E.z - O.z; O.copy(E);
+      E.x += vx; E.y += vy - 9.81 * h * h; E.z += vz;
+    }
+    for (let it = 0; it < 2; it++) {   // stay POLE_L long
+      const d = B.clone().sub(A), L = d.length() || 1, c = (L - POLE_L) / L * 0.5;
+      A.addScaledVector(d, c); B.addScaledVector(d, -c);
+    }
+    const ax = B.x - A.x, az = B.z - A.z, al = Math.hypot(ax, az) || 1, ux = ax / al, uz = az / al;
+    let hitV = [0, 0];
+    [[A, A0], [B, B0]].forEach(([E, O], i) => {
+      const fl = floorAt(E.x, E.z, E.y + 0.3) + 0.05;
+      if (E.y < fl) {   // on the floor: bounce a little, slide along its length hardly at all, roll sideways freely
+        const vy = (E.y - O.y) / h; if (vy < -1.5) hitV[i] = -vy;
+        E.y = fl; O.y = vy < -1.5 ? fl + vy * h * 0.25 : fl;   // (a bounce: a quarter of the speed, back up)
+        const vx = E.x - O.x, vz = E.z - O.z, along = vx * ux + vz * uz, sx = vx - along * ux, sz = vz - along * uz;
+        const ka = Math.max(0, 1 - 9 * h), ks = Math.max(0, 1 - 1.6 * h);
+        O.x = E.x - (along * ka * ux + sx * ks); O.z = E.z - (along * ka * uz + sz * ks);
+      }
+      const q = { x: E.x, z: E.z }; pushOut(q, 0.06, E.y); if (q.x !== E.x || q.z !== E.z) { E.x = q.x; E.z = q.z; O.x = E.x; O.z = E.z; }   // walls stop it dead
+    });
+    if (hitV[0] || hitV[1]) poleDrop(p, hitV[0], hitV[1]);
+    poleFrom(p, 0, A, POLE_L, B);
+    const sk = rodSink(p);
+    if (sk.d > 0) { for (const E of [A, A0, B, B0]) E.y += sk.d; poleFrom(p, 0, A, POLE_L, B); }   // a bent bit (or a step) under it: it sits up on that
+    if (rodHit(p, [])) {   // a wall across the middle of it: it doesn't move this step
+      A.copy(A0); B.copy(B0); poleFrom(p, 0, A, POLE_L, B);
+    }
+  }
+  const mv = A.distanceTo(A0) + B.distanceTo(B0);
+  p.still = mv < 0.0005 ? p.still + dt : 0;
+}
+function rodSink(p) {   // how far the rod's real shape dips into the floor at its worst spot: { d, s } (d <= 0: it's clear)
+  const W = rodWorld(p); let best = { d: 0, s: 0 };
+  for (let i = 0; i < W.length; i++) for (let k = 0; k < (i < W.length - 1 ? 2 : 1); k++) {
+    const q = k ? W[i].clone().lerp(W[i + 1], 0.5) : W[i], d = floorAt(q.x, q.z, q.y + 0.4) + 0.045 - q.y;
+    if (d > best.d) best = { d, s: (i + k / 2) * ROD_SEG };
+  }
+  return best;
 }
 function rodSpeed(p) { return Math.max(...p.h.filter(Boolean).map(id => (PLAYERS.get(id) || {}).speed || 0), 0); }   // how fast the people carrying it are going
 function rodSolid(x, y, z) {   // the wall the rod can't go through here: not stair steps, not unlocked doorways (their leaves get pushed open)

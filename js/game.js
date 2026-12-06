@@ -260,9 +260,9 @@ function titleScreen() {
 function localStorageGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 async function boot() {
-  const [hl, shelf, br, cc, hz, wk] = await Promise.all(['hanglight', 'shelf', 'breaker', 'cctv', 'hazmat', 'worker'].map(glbFromBase64));
+  const [hl, shelf, br, cc, hz, wk] = await Promise.all(['hanglight', 'shelf', 'breaker', 'cctv', 'hazmat', 'worker2'].map(glbFromBase64));
   if (hz && window.THREE.SkeletonUtils) { CHAR.haz = charFrom(hz, 1.8, { idle: 7, walk: 5, run: 1 }); PREFAB.hazmat = () => { const c = charClone(CHAR.haz); c.mixer.clipAction(CHAR.haz.clips[3] || CHAR.haz.clips[0]).play(); c.mixer.update(0.01); return c.g; }; }
-  if (wk && window.THREE.SkeletonUtils) CHAR.coat = charFrom(wk, 1.78, { idle: 0, walk: 0, run: 0 });
+  if (wk && window.THREE.SkeletonUtils) CHAR.coat = charFrom(wk, 1.5, {}, true);   // the cartoon worker: no animations of its own, it walks by swinging its bones (charWalk)
   if (hl) PREFAB.hanglight = fit(hl.scene, 0.75, Math.PI / 2);
   if (shelf) PREFAB.shelf = fit(shelf.scene, 2.0);
   if (br) PREFAB.breaker = fit(br.scene, 1.1);

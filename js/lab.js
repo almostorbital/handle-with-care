@@ -1649,6 +1649,8 @@ function animDoors(dt) {
       if (!D.locked) {
         for (const P of PLAYERS.values()) if (!(P.ko > 0)) pushers.push({ x: P.x, z: P.z, y: (P.y || 0) + 0.9, r: 0.32 });
         if (typeof BALL !== 'undefined' && BALL.m && BALL.held) { const b = BALL.m.position; pushers.push({ x: b.x, z: b.z, y: b.y, r: BALL.R }); }   // a loose ball pushes from inside its own physics steps (doorPushBall)
+
+        if (typeof facDoorPushers === 'function') facDoorPushers(D, pushers);   // a carried rod pushes them too
       }
       let most = 0;
       for (const L of D.leaves) {
@@ -1672,7 +1674,7 @@ function animDoors(dt) {
             const v = BALL.v, tx = -Math.sin(phi) * L.u.x + Math.cos(phi) * L.n.x, tz = -Math.sin(phi) * L.u.z + Math.cos(phi) * L.n.z, vt = (v.x * tx + v.z * tz) / Math.max(0.3, d);
             if (Math.sign(vt) === Math.sign(need - L.ang)) L.vel = vt * 0.9; v.x *= 0.8; v.z *= 0.8;
             if (Math.abs(vt) > 1.5) tone('square', 150, 110, 0.08, 0.08);
-          } else L.vel = 0;
+          } else { L.vel = 0; if (P.rod) { const sg = need > L.ang ? -1 : 1; facDoorHit(P.rod, Math.abs(need - L.ang), L.ang, P.s, L.n.x * sg, L.n.z * sg); } }
           L.ang = need;
         }
         if (Math.abs(was) < 0.04 && Math.abs(L.ang) >= 0.04) tone('triangle', 220, 160, 0.12, 0.06);

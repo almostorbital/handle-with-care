@@ -772,10 +772,9 @@ function drawTV() {
     ['STREAK', SHOTS.streak + ' (BEST ' + SHOTS.best + ')', SHOTS.streak > 2],
     ['LAST', SHOTS.shots ? (SHOTS.t >= 0 ? 'IN AIR' : SHOTS.last) + ' ' + SHOTS.dist.toFixed(1) + 'M' : '--', false],
     ['SPEED', SHOTS.shots ? SHOTS.speed.toFixed(1) + ' M/S' : '--', false]] :  BARE_MAP && ROD_ONLY ? [
-    ['RODS SHIPPED', FX.shipped + '/' + FX.quota, false],
-    ['FURNACE', FX.power.furnace ? 'ON' : 'OFF', false],
-    ['MELT', (FX.parts.get(FX.furn.id) || {}).n ? Math.round(FX.parts.get(FX.furn.id).melt * 100) + '%' : '--', false],
-    ['BROKEN', FX.broke + '', FX.broke > 0],
+    ['DELIVERED', FX.shipped + '/' + FX.quota, false],
+    ['ON THE WAY', [...FX.parts.values()].filter(p => p.k === 'pole').length + ' RODS', false],
+    ['SCRAPPED', FX.broke + '', FX.broke > 0],
     ['EARNED', '$' + FX.earned, false]] : BARE_MAP ? [
     ['SHIPPED', FX.shipped + '/' + FX.quota, false],
     ['NEXT BASE', FX.orders[0] ? Math.round(FX.orders[0].fill * 100) + '%' : '--', false],

@@ -3,7 +3,7 @@
 // test it on the court (fill the base with the hose first) and ship it from the dock. Everything breaks if you're rough.
 // The host runs it all (hostFactory / facHost); everyone else gets a snapshot 10 times a second (facApply) ----------
 const POLE_L = 3.0, RIM_R = 0.38;
-const ROD_ONLY = true;   // for now the factory makes just one thing: steel rods (melt bars, cast, ship). false = the whole hoop line
+const ROD_ONLY = true;   // for now just one job: a finished steel rod arrives at the dock, carry it up to the MACHINE ROOM. false = the whole hoop line
 const THING = ROD_ONLY ? 'rods' : 'hoops';
 const KIND = {   // n: name, fwd: how far in front of you it's held, dy: up from your hand, lay: tipped over on the floor, ly: its centre's height lying down
   glass: { n: 'GLASS SHEET', e: '🪟', fwd: 0.75, dy: 0.05, lay: -Math.PI / 2, ly: 0.0125 },
@@ -12,7 +12,7 @@ const KIND = {   // n: name, fwd: how far in front of you it's held, dy: up from
   rim: { n: 'RIM', e: '🟠', fwd: 0.7, dy: 0.05, lay: Math.PI / 2, ly: 0.02 },
   net: { n: 'NET', e: '🕸', fwd: 0.6, dy: 0.25, lay: 0, ly: 0.48, cost: 10 },
   base: { n: 'HOOP BASE', e: '🛢', fwd: 0.8, dy: -0.6, lay: 0, ly: 0, cost: 40 },
-  pole: { n: 'STEEL POLE', e: '🦯' },
+  pole: { n: 'STEEL POLE', e: '🦯', cost: 40 },
   steel: { n: 'STEEL BARS', e: '🧱', fwd: 0.6, dy: -0.15, lay: 0, ly: 0, cost: 10 },   // raw: melt it in the furnace, pour it into a mold
   sand: { n: 'SAND BAG', e: '🟫', fwd: 0.6, dy: -0.2, lay: 0, ly: 0, cost: 10 },
   crucible: { n: 'CRUCIBLE', e: '🫕', fwd: 0.65, dy: -0.55, lay: 0, ly: 0 },
@@ -23,7 +23,7 @@ const MOLDS = [   // WASTE STORAGE, across the hall: pour the melt in and it set
   { k: 'pole', n: ROD_ONLY ? 'ROD MOLD' : 'POLE MOLD', mat: 'steel', need: 2, x: -16.85, z: 4.3, w: 0.7, d: 3.4 },
   { k: 'blank', n: 'RIM MOLD', mat: 'steel', need: 1, x: -11.2, z: 3.6, w: 0.9, d: 0.9 },
   { k: 'glass', n: 'GLASS MOLD', mat: 'glass', need: 1, x: -11.2, z: 5.6, w: 0.9, d: 1.3 },
-].filter(D => !ROD_ONLY || D.k === 'pole');
+].filter(() => !ROD_ONLY);
 const CRUCIBLE_MAX = 3;
 const OVEN = { x: -14, z: -8.25, p: V3(-14, 1.0, -7.55) };            // COOLANT ROOM, on the north wall
 const PRESS = { x: -14, z: 8.3, p: V3(-14, 1.0, 7.65), btn: V3(-12.75, 1.0, 8.2) };   // WASTE STORAGE, on the south wall
@@ -89,6 +89,12 @@ function newPart(k, x, y, z, extra) {
   FX.parts.set(p.id, p); return p;
 }
 function hostDeliver(what) {
+  if (ROD_ONLY) {   // a finished 3 m rod, lying along the back of the dock
+    if (FAC.money < KIND.pole.cost) { hostSay('💸 Not enough money for a rod ($' + KIND.pole.cost + ')', { s: 'buzz' }); return; }
+    hostMoney(-KIND.pole.cost, 'steel rod ordered');
+    newPart('pole', -5.5, 0.05, 11.55 - 0.35 * [...FX.parts.values()].filter(p => p.k === 'pole' && p.st === 'floor' && p.z > 10).length, { ax: 1, ay: 0, az: 0 });
+    sendEv({ k: 'f_fx', t: 'deliver', x: -3.5, y: 1, z: 10.5 }); return;
+  }
   const z0 = 10.7, list = what === 'kit' ? (ROD_ONLY ? ['steel', 'steel'] : ['steel', 'steel', 'steel', 'sand', 'net']) : [what];
   const cost = what === 'kit' ? (ROD_ONLY ? 20 : 60) : KIND[what].cost;
   if (FAC.money < cost) { hostSay('💸 Not enough money for that ($' + cost + ')', { s: 'buzz' }); return; }
@@ -280,11 +286,11 @@ function hostPut(pid, id, at, mi) {
     else hostSay('🏀 Hoop up and steady. Make 2 shots to pass the test!', { s: 'ding' });
   } else if (at === 'ship' && ROD_ONLY) {
     if (p.k !== 'pole') return say('📦 Only steel rods ship');
-    if (p.bend >= 1) { FX.parts.delete(p.id); FX.broke++; hostSay('🗑 That rod was bent too far: scrapped, no pay', { s: 'buzz' }); sendEv({ k: 'f_fx', t: 'thud', x: SHIP.x, y: 0.5, z: SHIP.z }); return; }
+    if (p.bend >= 1) { FX.parts.delete(p.id); FX.broke++; hostSay('🗑 That rod was bent too far: scrapped, no pay', { s: 'buzz' }); sendEv({ k: 'f_fx', t: 'thud', x: STAND.c.x, y: UP + 0.5, z: STAND.c.z }); return; }
     const q = clamp(1 - p.bend, 0.1, 1), pay = Math.round(150 * q / 10) * 10;
     FX.parts.delete(p.id); FX.shipped++;
-    hostMoney(pay, 'steel rod shipped (' + Math.round(q * 100) + '% straight)');
-    sendEv({ k: 'f_fx', t: 'ship', x: SHIP.x, y: 1.2, z: SHIP.z, pay });
+    hostMoney(pay, 'steel rod delivered (' + Math.round(q * 100) + '% straight)');
+    sendEv({ k: 'f_fx', t: 'ship', x: STAND.c.x, y: UP + 1.2, z: STAND.c.z, pay });
     if (FX.shipped === FX.quota) hostSay('✅ QUOTA MET for this shift: ' + FX.shipped + '/' + FX.quota, { s: 'ding' });
   } else if (at === 'ship') {
     const ruined = (p.k === 'pole' && p.bend >= 1) || (p.k === 'rim' && p.bend >= 1);
@@ -424,15 +430,22 @@ function shortHeld(p, dt) {
 }
 function poleHeld(p, dt) {
   const hs = poleHandles(p), A = p.h[0] && FX.hands[p.h[0]], B = p.h[1] && FX.hands[p.h[1]];
-  const mid0 = polePt(p, 1.5);
   if (A && B) {   // two people, one at each handle
     const PA = V3(A.x, A.y, A.z), PB = V3(B.x, B.y, B.z), d = PA.distanceTo(PB), span = hs[1] - hs[0];
     if (d > span + 0.9) { const lo = p.h[1]; p.h[1] = ''; hostSay('🦯 Too far apart: your end slipped out of your hands!', { to: lo, s: 'buzz' }); return; }
     if (Math.abs(PA.y - PB.y) > 1.7) { const lo = PA.y < PB.y ? 0 : 1, who = p.h[lo]; p.h[lo] = ''; hostSay('🦯 Your end slipped: keep it level!', { to: who, s: 'buzz' }); return; }
     if (d < span - 0.6) { hurt(p, 'bend', dt * 0.35 * (span - 0.6 - d), 'SQUEEZED'); if (!p.sq || game.time - p.sq > 2) { p.sq = game.time; hostSay('🦯 You\'re squashing the pole: back up!', { s: 'buzz' }); } }
     const mid = PA.clone().add(PB).multiplyScalar(0.5), dir = PB.clone().sub(PA).normalize();
+    const was = { x: p.x, y: p.y, z: p.z, ax: p.ax, ay: p.ay, az: p.az }, W0 = rodWorld(p);
     poleFrom(p, (hs[0] + hs[1]) / 2, mid, (hs[0] + hs[1]) / 2 + 1, mid.clone().add(dir));
     p.fy = undefined; p.ease = 0;
+    const hit = rodHit(p, hs);
+    if (hit) {   // there's a wall in the way: it bends right where it hits and stays put (out of the wall); keep pulling and the end furthest from the hit gets yanked out of someone's hands
+      rodDent(p, hit, W0, 'HIT THE WALL', dt);
+      if (rodHit(p, hs)) Object.assign(p, was);
+      p.jam = (p.jam || 0) + dt;
+      if (p.jam > 0.2) { const lo = PA.distanceTo(hit.q) > PB.distanceTo(hit.q) ? 0 : 1, who = p.h[lo]; p.jam = 0; p.h[lo] = ''; p.fy = undefined; hostSay('🦯 The rod caught on the wall: your end got yanked out of your hands!', { to: who, s: 'buzz' }); }
+    } else p.jam = 0;
   } else {   // one person: the far end drags on the floor
     const i = A ? 0 : 1, h = A || B; if (!h) return;
     const sh = hs[i], sf = sh < POLE_L / 2 ? POLE_L : 0, len = Math.abs(sf - sh), Hp = V3(h.x, h.y, h.z);
@@ -444,7 +457,24 @@ function poleHeld(p, dt) {
     else if (p.fy > fl) { p.fvy += 9.81 * dt; p.fy -= p.fvy * dt; }
     if (p.fy <= fl) { if (p.fvy > 0.5) poleDrop(p, sf === 0 ? p.fvy : 0, sf === 0 ? 0 : p.fvy); p.fy = fl; p.fvy = 0; }
     const dy = Hp.y - p.fy, D = Math.sqrt(Math.max(0.01, len * len - dy * dy));
-    const F = Hp.clone().addScaledVector(dir, D); F.y = p.fy; pushOut(F, 0.06, F.y);
+    let F = Hp.clone().addScaledVector(dir, D); F.y = p.fy; pushOut(F, 0.06, F.y);
+    const was = { x: p.x, y: p.y, z: p.z, ax: p.ax, ay: p.ay, az: p.az }, W0 = rodWorld(p), pose = G => { poleFrom(p, sh, Hp, sf, G); return rodHit(p, [sh]); };
+    const hit = pose(F);
+    if (hit) {   // the rod would go through a wall: it bends where it hits, then swings round the hand until it's clear (as close as it can to where it wanted to go)
+      rodDent(p, hit, W0, 'HIT THE WALL', dt);
+      const yaw0 = Math.atan2(dir.x, dir.z); let got = pose(F) ? null : F;
+      for (let k = 1; k <= 26 && !got; k++) for (const sg of [1, -1]) {
+        const a = yaw0 + sg * k * 0.06, G = V3(Hp.x + Math.sin(a) * D, p.fy, Hp.z + Math.cos(a) * D);
+        if (!pose(G)) { got = G; break; }
+      }
+      if (!got) {   // stuck fast: it stays where it was, and if you keep pulling it's torn out of your hands
+        Object.assign(p, was);
+        p.jam = (p.jam || 0) + dt; if (p.jam > 0.3) { const who = h === A ? p.h[0] : p.h[1]; p.jam = 0; rodDent(p, hit, W0, 'JAMMED', 0); hostSay('🦯 The rod jammed against the wall: it got pulled out of your hands!', { to: who, s: 'buzz' }); letGo(p, who, 'set'); }
+        return;
+      }
+      F = got;
+    }
+    p.jam = 0;
     poleFrom(p, sh, Hp, sf, F);
     // dragging it along the floor scrapes it (the glass end most of all)
     const mv = Math.hypot(F.x - F0.x, F.z - F0.z);
@@ -453,18 +483,85 @@ function poleHeld(p, dt) {
       else p.bend = Math.min(1.2, p.bend + mv * 0.004);
     }
   }
-  // knocking it into walls bends the pole (or cracks the board up top)
-  const mid = polePt(p, 1.5), sp = mid.distanceTo(mid0) / Math.max(dt, 1e-3);
-  if (sp > 1.7 && p.hitT <= 0) {
-    const b = poleBasis(p.ax, p.ay, p.az), pts = [];
-    for (const s of [0.1, 0.7, 1.3, 1.9, 2.5]) pts.push([s, polePt(p, s)]);
-    if (p.a & 1) { const c = polePt(p, 2.95).addScaledVector(b.z, 0.12); pts.push([3, c.clone().addScaledVector(b.x, 0.6)], [3, c.clone().addScaledVector(b.x, -0.6)]); }
-    for (const [s, q] of pts) if (inWall(q.x, q.y, q.z)) {
-      p.hitT = 0.7;
-      if (s >= 2.9 && p.a & 1) hurt(p, 'crack', 0.18 + sp * 0.05, 'BUMPED'); else hurt(p, 'bend', 0.08 + sp * 0.03, 'BUMPED');
-      break;
-    }
+  // the backboard up top cracks if it's knocked into a wall (the rod itself is handled above)
+  const sp = rodSpeed(p);
+  if (p.a & 1 && sp > 1.7 && p.hitT <= 0) {
+    const b = poleBasis(p.ax, p.ay, p.az), c = polePt(p, 2.95).addScaledVector(b.z, 0.12);
+    for (const q of [c.clone().addScaledVector(b.x, 0.6), c.clone().addScaledVector(b.x, -0.6)]) if (inWall(q.x, q.y, q.z)) { p.hitT = 0.7; hurt(p, 'crack', 0.18 + sp * 0.05, 'BUMPED'); break; }
   }
+}
+function rodSpeed(p) { return Math.max(...p.h.filter(Boolean).map(id => (PLAYERS.get(id) || {}).speed || 0), 0); }   // how fast the people carrying it are going
+function rodSolid(x, y, z) {   // the wall the rod can't go through here: not stair steps, not unlocked doorways (their leaves get pushed open)
+  for (const w of WALLS) { if (w.step || (w.door && !w.door.locked)) continue; if (x > w.x0 - 0.04 && x < w.x1 + 0.04 && z > w.z0 - 0.04 && z < w.z1 + 0.04 && y > (w.y0 || 0) && y < w.y1) return w; }
+  return null;
+}
+// the rod's real shape: a chain of ROD_J joints along it, each with a permanent kink [x, z] (radians, in the rod's own frame: x = poleBasis x, z = poleBasis z).
+// It bends at the joint nearest to where it hits. Whatever bend isn't from kinks (dragging, dropping, squeezing) shows as a gentle bow
+const ROD_J = 9, ROD_SEG = POLE_L / (ROD_J + 1);
+function rodShape(p) {   // points along the rod (s = 0 to POLE_L) in its local frame: the ends lie on the local y axis, POLE_L apart
+  const kn = p.kn || [], key = kn.map(v => v[0].toFixed(2) + ',' + v[1].toFixed(2)).join(';') + '|' + p.bend.toFixed(2);
+  if (p._sk === key) return p._sh;
+  const ks = kn.reduce((a, v) => a + Math.hypot(v[0], v[1]), 0), bow = Math.max(0, Math.min(1.2, p.bend) - ks / 3) * 0.4 / ROD_J;
+  const pts = [V3()], d = V3(0, 1, 0), c = V3();
+  for (let j = 0; j <= ROD_J; j++) { c.addScaledVector(d, ROD_SEG); pts.push(c.clone()); if (j < ROD_J) { const k = kn[j] || [0, 0]; d.x += Math.tan(k[0]) + bow; d.z += Math.tan(k[1]); d.normalize(); } }
+  const ch = pts[pts.length - 1].clone(), sc = POLE_L / ch.length(), q = new THREE.Quaternion().setFromUnitVectors(ch.normalize(), V3(0, 1, 0));
+  for (const P of pts) P.applyQuaternion(q).multiplyScalar(sc);
+  p._sk = key; p._sh = pts; return pts;
+}
+function rodWorld(p) { const b = poleBasis(p.ax, p.ay, p.az), o = V3(p.x, p.y, p.z); return rodShape(p).map(l => o.clone().addScaledVector(b.x, l.x).addScaledVector(b.y, l.y).addScaledVector(b.z, l.z)); }
+const ROD_GAP = 0.07;   // how close the rod's middle line may get to a wall (it's 4.5 cm thick, plus a bit)
+function segBox(P, Q, w) {   // where (0..1) the segment P->Q first enters wall box w, grown by ROD_GAP sideways; -1 if it doesn't
+  let t0 = 0, t1 = 1;
+  for (const [a, d, lo, hi] of [[P.x, Q.x - P.x, w.x0 - ROD_GAP, w.x1 + ROD_GAP], [P.y, Q.y - P.y, (w.y0 || 0) - 0.03, w.y1], [P.z, Q.z - P.z, w.z0 - ROD_GAP, w.z1 + ROD_GAP]]) {
+    if (Math.abs(d) < 1e-9) { if (a <= lo || a >= hi) return -1; continue; }
+    let ta = (lo - a) / d, tb = (hi - a) / d; if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) return -1;
+  }
+  return t0;
+}
+function rodHit(p, held) {   // first spot along the rod's real shape that's inside a wall (not counting the bit in someone's hands): { q, w, s }
+  const W = rodWorld(p), near = 0.12;
+  for (let i = 0; i < W.length - 1; i++) {
+    let s0 = i * ROD_SEG, s1 = s0 + ROD_SEG, P = W[i], Q = W[i + 1];
+    for (const h of held) {   // trim off the bit in someone's hand
+      if (h <= s0 + near && h >= s0 - near) { const c = (h + near - s0) / ROD_SEG; if (c >= 1) { P = null; break; } P = P.clone().lerp(Q, c); s0 = h + near; }
+      if (h >= s1 - near && h <= s1 + near) { const c = (s1 - (h - near)) / (s1 - s0); if (c >= 1) { P = null; break; } Q = Q.clone().lerp(P, c); s1 = h - near; }
+    }
+    if (!P) continue;
+    let best = 2, bw = null;
+    for (const w of WALLS) { if (w.step || (w.door && !w.door.locked)) continue; const t = segBox(P, Q, w); if (t >= 0 && t < best) { best = t; bw = w; } }
+    if (bw) return { q: P.clone().lerp(Q, best), w: bw, s: s0 + (s1 - s0) * best };
+  }
+  return null;
+}
+function rodKink(p, s, nx, nz, a) {   // bend it at s: the part past the joint swings towards (nx, nz) in the world (back the way it came)
+  const b = poleBasis(p.ax, p.ay, p.az), lx = nx * b.x.x + nz * b.x.z, lz = nx * b.z.x + nz * b.z.z, l = Math.hypot(lx, lz); if (l < 0.05) return;
+  const j = clamp(Math.round(s / ROD_SEG) - 1, 0, ROD_J - 1);
+  if (!p.kn) p.kn = Array.from({ length: ROD_J }, () => [0, 0]);
+  const K = p.kn[j]; K[0] += lx / l * a; K[1] += lz / l * a; const m = Math.hypot(K[0], K[1]); if (m > 1.0) { K[0] *= 1.0 / m; K[1] *= 1.0 / m; }
+}
+function rodDent(p, hit, W0, why, dt) {   // the rod is up against a wall: steel bends easily, right where it touches
+  const sp = rodSpeed(p), w = hit.w;
+  // which way the wall pushes: from the wall towards where that bit of the rod was a moment ago (the side it came from)
+  const k = clamp(hit.s / ROD_SEG, 0, W0.length - 1.001), i = Math.floor(k), o = W0[i].clone().lerp(W0[i + 1], k - i);
+  let nx = o.x - clamp(o.x, w.x0, w.x1), nz = o.z - clamp(o.z, w.z0, w.z1);
+  if (Math.hypot(nx, nz) < 1e-4) { const c = [[o.x - w.x0, -1, 0], [w.x1 - o.x, 1, 0], [o.z - w.z0, 0, -1], [w.z1 - o.z, 0, 1]].sort((a, b) => a[0] - b[0])[0]; nx = c[1]; nz = c[2]; }
+  if (p.hitT <= 0 && (sp >= 0.3 || why === 'JAMMED')) {   // a knock: a sharp bend
+    const amt = 0.06 + sp * 0.05; p.hitT = 0.35; rodKink(p, hit.s, nx, nz, 0.18 + sp * 0.14); hurt(p, 'bend', amt, why);
+  } else if (dt && sp > 0.15) {   // still pushing it into the wall: it keeps bending
+    const a = dt * sp * 0.2; rodKink(p, hit.s, nx, nz, a); hurt(p, 'bend', a * 0.4, why);
+  }
+}
+function facDoorPushers(D, out) {   // held rods push door leaves open like people do (js/lab.js animDoors)
+  for (const p of FX.parts.values()) {
+    if (p.k !== 'pole' || p.st !== 'held' || Math.hypot(polePt(p, 1.5).x - D.home.x, polePt(p, 1.5).z - D.home.z) > 3.5) continue;
+    rodWorld(p).forEach((q, i) => { if (i) out.push({ x: q.x, z: q.z, y: q.y, r: 0.05, rod: p, s: i * ROD_SEG }); });
+  }
+}
+function facDoorHit(p, da, ang, s, nx, nz) {   // the rod rammed a shut (or nearly shut) door leaf: a fast hit dents it. Sliding past a leaf that's already open is fine
+  if (!isHost() || da < 0.12 || Math.abs(ang) > 0.35 || p.hitT > 0) return;
+  const sp = rodSpeed(p); if (sp < 0.5) return;
+  const amt = 0.06 + sp * 0.05; p.hitT = 0.35; rodKink(p, s, nx, nz, 0.18 + sp * 0.14); hurt(p, 'bend', amt, 'HIT A DOOR');
 }
 function sprayLand(S) {   // where the hose water lands: thrown at 7.5 m/s from the nozzle
   const v = 7.5, vx = S.ax * v, vy = S.ay * v, vz = S.az * v;
@@ -473,7 +570,7 @@ function sprayLand(S) {   // where the hose water lands: thrown at 7.5 m/s from 
   return { x, y: Math.max(0, floorAt(x, z, y + 0.3)), z };
 }
 function facSnap() {
-  const P = [...FX.parts.values()].map(p => ({ i: p.id, k: p.k, x: r2(p.x), y: r2(p.y), z: r2(p.z), ax: r2(p.ax), ay: r2(p.ay), az: r2(p.az), yw: r2(p.yw), ly: p.ly, s: p.st, h: p.h, c: r2(p.crack), b: r2(p.bend), rb: r2(p.rb), a: p.a, t: p.t, f: r2(p.f), mt: p.mat, n: p.n, ml: r2(p.melt) }));
+  const P = [...FX.parts.values()].map(p => ({ i: p.id, k: p.k, x: r2(p.x), y: r2(p.y), z: r2(p.z), ax: r2(p.ax), ay: r2(p.ay), az: r2(p.az), yw: r2(p.yw), ly: p.ly, s: p.st, h: p.h, c: r2(p.crack), b: r2(p.bend), rb: r2(p.rb), a: p.a, t: p.t, f: r2(p.f), mt: p.mat, n: p.n, ml: r2(p.melt), kn: p.kn ? p.kn.map(v => [r2(v[0]), r2(v[1])]) : 0 }));
   const S = FX.hose;
   return { p: P, pw: FX.power, ov: [FX.oven.id, r2(FX.oven.heat)], pr: [FX.press.id, FX.press.arm, r2(FX.press.ph)], st: FX.stand.id, ct: FX.court, fu: FX.furn.id, md: FX.molds,
     ho: [S.h, r2(S.x), r2(S.y), r2(S.z), S.on ? 1 : 0, r2(S.ax), r2(S.ay), r2(S.az)], o: FX.orders, sh: FX.shipped, q: FX.quota, br: FX.broke, er: FX.earned,
@@ -484,7 +581,7 @@ function facApply(s) {   // clients: copy the host's factory
   for (const q of s.p) {
     seen.add(q.i);
     const p = FX.parts.get(q.i) || { id: q.i };
-    Object.assign(p, { k: q.k, x: q.x, y: q.y, z: q.z, ax: q.ax, ay: q.ay, az: q.az, yw: q.yw, ly: q.ly, st: q.s, h: q.h, crack: q.c, bend: q.b, rb: q.rb, a: q.a, t: q.t, f: q.f, mat: q.mt, n: q.n, melt: q.ml });
+    Object.assign(p, { k: q.k, x: q.x, y: q.y, z: q.z, ax: q.ax, ay: q.ay, az: q.az, yw: q.yw, ly: q.ly, st: q.s, h: q.h, crack: q.c, bend: q.b, rb: q.rb, a: q.a, t: q.t, f: q.f, mat: q.mt, n: q.n, melt: q.ml, kn: q.kn || undefined });
     FX.parts.set(q.i, p);
   }
   for (const id of [...FX.parts.keys()]) if (!seen.has(id)) FX.parts.delete(id);
@@ -514,7 +611,7 @@ function factoryEv(e) {
       else if (e.t === 'clunk') { if (d < 12) { sfx.thud(); sfx.click(); } }
       else if (e.t === 'bolt') { if (d < 14) for (let k = 0; k < 4; k++) tone('square', 1400, 1100, 0.04, 0.07, k * 0.09); }
       else if (e.t === 'deliver') { toast('📦 Parts delivered at the RECEIVING DOCK', 2.5); tone('square', 520, 520, 0.12, 0.12); tone('square', 390, 390, 0.2, 0.12, 0.15); }
-      else if (e.t === 'ship') { popup('+$' + e.pay + ' SHIPPED', at, '#5fd85a'); burst(at, 0x5fd85a, 24, 3, 0.08, 1); sfx.ding(); }
+      else if (e.t === 'ship') { popup('+$' + e.pay + (ROD_ONLY ? ' DELIVERED' : ' SHIPPED'), at, '#5fd85a'); burst(at, 0x5fd85a, 24, 3, 0.08, 1); sfx.ding(); }
       else if (e.t === 'topple') { sfx.boom(); toast('💥 THE HOOP FELL OVER! (' + e.why + ')', 3.5); shake = Math.max(shake, d < 10 ? 0.35 : 0); }
       else if (e.t === 'burn') { burst(at, 0xff8a1a, 24, 2, 0.08, 1); sfx.whoosh(); }
       else if (e.t === 'pour') { burst(at, e.g ? 0xffe9a0 : 0xff7a1a, 30, 1.5, 0.06, 0.8, 1, 4); if (d < 12) { noise(1.2, 0.25, 900); tone('sine', 200, 120, 0.8, 0.1); } }
@@ -564,6 +661,7 @@ function facPutTarget() {   // E while carrying: put it in / on the station you'
   if (!ROD_ONLY && near(PRESS.x, PRESS.p.z, 2.2, 0) && (p.k === 'blank' || p.k === 'rim')) return { at: 'press', t: 'put it in the RIM PRESS' };
   if (!ROD_ONLY && near(STAND.c.x, STAND.c.z, 2.8, UP) && ['pole', 'board', 'rim', 'net'].includes(p.k)) return { at: 'stand', t: p.k === 'pole' ? 'lay it on the ASSEMBLY STAND' : 'bolt it onto the hoop' };
   if (!ROD_ONLY && near(COURT.x, COURT.z, 2.8, 0) && (p.k === 'base' || p.k === 'pole')) return { at: 'court', t: p.k === 'base' ? 'set the base on the court spot' : 'stand the hoop up on the base' };
+  if (ROD_ONLY) return near(STAND.c.x, STAND.c.z, 2.8, UP) ? { at: 'ship', t: 'DELIVER IT' } : null;
   if (near(SHIP.x, SHIP.z, 1.8, 0)) return { at: 'ship', t: p.k === 'pole' && (p.a === 7 || ROD_ONLY) ? 'SHIP IT' : 'put it in for shipping / scrap' };
   return null;
 }
@@ -624,7 +722,7 @@ function facHeldText() {
 }
 function facHud() {
   const o = FX.orders[0];
-  if (ROD_ONLY) return '🦯 <b>' + FX.shipped + '/' + FX.quota + '</b> rods shipped this shift';
+  if (ROD_ONLY) return '🦯 <b>' + FX.shipped + '/' + FX.quota + '</b> rods delivered this shift';
   return '🏀 <b>' + FX.shipped + '/' + FX.quota + '</b> hoops shipped this shift' + (o ? '<br><span class="dim">next order #' + o.n + ': base ' + Math.round(o.fill * 100) + '% full</span>' : '');
 }
 
@@ -676,6 +774,16 @@ function baseMesh(f) {
   return g;
 }
 function poleMesh(p) {
+  if (!p.a) {   // a plain rod: a tube along its real (kinked) shape
+    const g = new THREE.Group(), pts = rodShape(p);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 60, 0.045, 10), FMAT.dark));
+    for (const [a, b2] of [[0, 1], [pts.length - 1, pts.length - 2]]) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.3, 10), FMAT.grip), d = pts[b2].clone().sub(pts[a]).normalize();
+      m.position.copy(pts[a]).addScaledVector(d, 0.15); m.quaternion.setFromUnitVectors(V3(0, 1, 0), d); g.add(m);
+    }
+    if (p.t) { const tag = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.02), new THREE.MeshBasicMaterial({ color: 0x3fd94a })); tag.position.set(0, 0.5, 0.06); g.add(tag); }
+    return g;
+  }
   const g = new THREE.Group(), half = POLE_L / 2, bend = Math.min(1.2, p.bend);
   const cyl = new THREE.CylinderGeometry(0.045, 0.045, half, 12);
   const lo = new THREE.Mesh(cyl, FMAT.dark); lo.position.y = half / 2; g.add(lo);
@@ -711,7 +819,7 @@ function partMesh(p) {
     return g;
   }
 }
-function partSig(p) { return [p.k, p.a, Math.round(p.crack * 8), Math.round(p.bend * 10), Math.round(p.rb * 6), p.t, Math.round(p.f * 24), p.mat, p.n, Math.round((p.melt || 0) * 8)].join(); }
+function partSig(p) { return [p.k, p.a, Math.round(p.crack * 8), Math.round(p.bend * 10), Math.round(p.rb * 6), p.t, Math.round(p.f * 24), p.mat, p.n, Math.round((p.melt || 0) * 8), p.kn ? p.kn.map(v => Math.round(v[0] * 25) + ':' + Math.round(v[1] * 25)).join('') : ''].join(); }
 const _fq = new THREE.Quaternion(), _fe = new THREE.Euler(0, 0, 0, 'YXZ');
 function renderParts(dt) {
   const host = isHost(), k = host ? 1 : Math.min(1, dt * 14);
@@ -723,7 +831,7 @@ function renderParts(dt) {
     let x = p.x, y = p.y, z = p.z;
     if (p.k === 'pole') {
       let P = p; const i = p.h.indexOf(local.id);
-      if (!host && i >= 0) { P = Object.assign({}, p); const hs = poleHandles(p), H = facHand(), other = p.h[1 - i] ? hs[1 - i] : (hs[i] < POLE_L / 2 ? POLE_L : 0); poleFrom(P, hs[i], V3(H.x, H.y, H.z), other, polePt(p, other)); }
+      if (!host && i >= 0) { P = Object.assign({}, p); const hs = poleHandles(p), H = facHand(), other = p.h[1 - i] ? hs[1 - i] : (hs[i] < POLE_L / 2 ? POLE_L : 0); poleFrom(P, hs[i], V3(H.x, H.y, H.z), other, polePt(p, other)); if (rodHit(P, [hs[i]])) P = p; }
       x = P.x; y = P.y; z = P.z; poleQuat(P, _fq);
     } else {
       let P = p;
@@ -761,7 +869,6 @@ function buildFactory() {
   sign('GLASS OVEN', '#7a1f00', '#fff', OVEN.x, 2.2, OVEN.z + 0.51, 0, 1.6, 0.3);
   addControl(V3(OVEN.x, 0.95, OVEN.z + 0.55), () => FX.mine ? '' : FX.oven.id ? '🔥 GLASS OVEN · ' + (FX.power.oven ? 'baking ' + Math.round(FX.oven.heat * 100) + '%' : 'NO POWER') + '<br><span class="k">E</span> take it out (bake it to 60–85%: the control room can see)' : '🔥 GLASS OVEN · bring a glass sheet' + (FX.power.oven ? '' : ' · NO POWER'), () => intent({ type: 'f_act', at: 'oven' }), 2.0, true);
 
-  }
   // FURNACE (coolant room, west wall): the crucible sits inside; melt steel bars or sand
   const fu = new THREE.Group(); fu.add(pos(box(1.2, 1.9, 1.3, new THREE.MeshStandardMaterial({ color: 0x4a3a32, roughness: 0.9 })), 0, 0.95, 0));
   const mouth = box(0.04, 0.6, 0.7, new THREE.MeshStandardMaterial({ color: 0x200500, emissive: 0xff3a00, emissiveIntensity: 0 })); mouth.position.set(0.61, 0.75, 0); fu.add(mouth); FX.furnMouth = mouth;
@@ -784,7 +891,7 @@ function buildFactory() {
   });
   sign('MOLDS', '#5a3a10', '#fff', -14, 2.4, R['WASTE STORAGE'].z0 + 0.13, 0, 1.2, 0.3);
 
-  if (!ROD_ONLY) {   // RIM PRESS (waste storage)
+  // RIM PRESS (waste storage)
   const pr = new THREE.Group(); pr.add(pos(box(1.4, 0.55, 0.9, FMAT.dark), 0, 0.275, 0));
   for (const sx of [-0.62, 0.62]) pr.add(pos(box(0.14, 2.2, 0.9, FMAT.yellow), sx, 1.1, 0));
   pr.add(pos(box(1.4, 0.4, 0.9, FMAT.dark), 0, 2.0, 0));
@@ -840,15 +947,20 @@ function buildFactory() {
 
   }
   // SHIPPING + the parts kiosk (receiving dock)
-  frame(SHIP.x, SHIP.z, 1.8, 1.8, 0x3fd94a); floorMark(SHIP.x, SHIP.z, 1.7, 1.7, 0x153d1a);
-  sign('SHIPPING', '#1b5e20', '#fff', R['RECEIVING DOCK'].x0 + 0.13, 2.2, SHIP.z, Math.PI / 2, 1.6, 0.3);
+  if (ROD_ONLY) {   // the rod drop-off: the far end of the building, upstairs
+    frame(STAND.c.x, STAND.a.z, 4.0, 1.6, 0x3fd94a, UP); floorMark(STAND.c.x, STAND.a.z, 3.9, 1.5, 0x153d1a, UP);
+    sign('ROD DELIVERY', '#1b5e20', '#fff', STAND.c.x, UP + 2.4, R['MACHINE ROOM'].z0 + 0.13, 0, 2.2, 0.35);
+  } else {
+    frame(SHIP.x, SHIP.z, 1.8, 1.8, 0x3fd94a); floorMark(SHIP.x, SHIP.z, 1.7, 1.7, 0x153d1a);
+    sign('SHIPPING', '#1b5e20', '#fff', R['RECEIVING DOCK'].x0 + 0.13, 2.2, SHIP.z, Math.PI / 2, 1.6, 0.3);
+  }
   const ks = new THREE.Group(); ks.add(pos(box(0.12, 1.4, 2.2, FMAT.dark), 0, 1.0, 0)); add(ks, KIOSK.x - 0.06, 0, KIOSK.z);
   block(KIOSK.x - 0.15, KIOSK.x + 0.1, KIOSK.z - 1.1, KIOSK.z + 1.1, 1.7);
-  sign('ORDER PARTS', '#1d3557', '#fff', KIOSK.x - 0.13, 1.95, KIOSK.z, -Math.PI / 2, 2.0, 0.3);
-  (ROD_ONLY ? [['kit', '2 BARS', 20], ['steel', '1 BAR', 10]] : [['kit', 'FULL KIT', 60], ['steel', 'STEEL', 10], ['sand', 'SAND', 10], ['net', 'NET', 10], ['base', 'BASE', 40]]).forEach(([k, n, c], i) => {
-    const z = KIOSK.z - (ROD_ONLY ? 0.25 : 0.8) + i * (ROD_ONLY ? 0.5 : 0.4), b = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ map: canvasTex(256, 256, (cc, W, H) => { cc.fillStyle = k === 'kit' ? '#2e7d32' : '#37474f'; cc.fillRect(0, 0, W, H); cc.fillStyle = '#fff'; cc.textAlign = 'center'; cc.font = 'bold 50px Arial'; cc.fillText(n, W / 2, 110); cc.font = 'bold 64px Arial'; cc.fillStyle = '#ffd23f'; cc.fillText('$' + c, W / 2, 190); }) }));
+  sign(ROD_ONLY ? 'ORDER RODS' : 'ORDER PARTS', '#1d3557', '#fff', KIOSK.x - 0.13, 1.95, KIOSK.z, -Math.PI / 2, 2.0, 0.3);
+  (ROD_ONLY ? [['pole', 'ROD', 40]] : [['kit', 'FULL KIT', 60], ['steel', 'STEEL', 10], ['sand', 'SAND', 10], ['net', 'NET', 10], ['base', 'BASE', 40]]).forEach(([k, n, c], i) => {
+    const z = KIOSK.z - (ROD_ONLY ? 0 : 0.8) + i * (ROD_ONLY ? 0.5 : 0.4), b = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ map: canvasTex(256, 256, (cc, W, H) => { cc.fillStyle = k === 'kit' ? '#2e7d32' : '#37474f'; cc.fillRect(0, 0, W, H); cc.fillStyle = '#fff'; cc.textAlign = 'center'; cc.font = 'bold 50px Arial'; cc.fillText(n, W / 2, 110); cc.font = 'bold 64px Arial'; cc.fillStyle = '#ffd23f'; cc.fillText('$' + c, W / 2, 190); }) }));
     add(b, KIOSK.x - 0.13, 1.25, z, -Math.PI / 2);
-    addControl(V3(KIOSK.x - 0.13, 1.25, z), () => FX.mine ? '' : '📦 ORDER ' + n + ' · $' + c + (k === 'kit' ? (ROD_ONLY ? ' (enough for one rod)' : ' (3 steel bars, a sand bag, a net)') : k === 'steel' ? ' (one bar: a pole takes 2, a rim 1)' : k === 'sand' ? ' (melts into one glass sheet)' : '') + '<br><span class="k">E</span> buy (you have $' + FAC.money + ')', () => intent({ type: 'f_act', at: 'kiosk', arg: k }), 1.4, true);
+    addControl(V3(KIOSK.x - 0.13, 1.25, z), () => FX.mine ? '' : '📦 ORDER ' + n + ' · $' + c + (k === 'pole' ? ' (3 m long: carry it up to the MACHINE ROOM)' : k === 'kit' ? ' (3 steel bars, a sand bag, a net)' : k === 'steel' ? ' (one bar: a pole takes 2, a rim 1)' : k === 'sand' ? ' (melts into one glass sheet)' : '') + '<br><span class="k">E</span> buy (you have $' + FAC.money + ')', () => intent({ type: 'f_act', at: 'kiosk', arg: k }), 1.4, true);
   });
 
   // CONTROL ROOM: power for the machines, and a screen with what's going on
@@ -857,7 +969,7 @@ function buildFactory() {
   const cs = facScreen(1.2, 0.5, 480, 200, (c, W, H) => {
     c.fillStyle = '#021507'; c.fillRect(0, 0, W, H); c.font = 'bold 26px monospace'; c.fillStyle = '#5dff7e'; c.fillText('FACTORY', 14, 30); c.textAlign = 'right'; c.fillText(FX.shipped + '/' + FX.quota + ' SHIPPED', W - 14, 30); c.textAlign = 'left';
     c.font = 'bold 20px monospace';
-    if (ROD_ONLY) { const C = FX.parts.get(FX.furn.id); c.font = 'bold 30px monospace'; c.fillStyle = FX.power.furnace ? '#d4ffd9' : '#2fa24f'; c.fillText('FURNACE ' + (FX.power.furnace ? 'ON' : 'OFF'), 14, 76); c.fillText(!C ? 'NO CRUCIBLE' : C.n ? Math.round(C.melt * 100) + '% MELTED' : 'EMPTY', 14, 116); if (C && C.n) facBar(c, 14, 130, W - 28, 30, C.melt, C.melt >= 0.99 ? '#ffd23f' : '#5dff7e'); c.font = 'bold 20px monospace'; c.fillText('BROKEN ' + FX.broke, 14, 188); return; }
+    if (ROD_ONLY) { c.font = 'bold 30px monospace'; c.fillStyle = '#d4ffd9'; const out = [...FX.parts.values()].filter(p => p.k === 'pole').length; c.fillText('RODS ON THE WAY ' + out, 14, 80); c.fillText('DELIVERED ' + FX.shipped + '/' + FX.quota, 14, 120); facBar(c, 14, 134, W - 28, 26, FX.shipped / Math.max(1, FX.quota), '#5dff7e'); c.font = 'bold 20px monospace'; c.fillText('SCRAPPED ' + FX.broke, 14, 190); return; }
     c.fillStyle = FX.power.oven ? '#d4ffd9' : '#2fa24f'; c.fillText('OVEN  ' + (FX.power.oven ? 'ON ' : 'OFF') + (FX.oven.id ? '  ' + Math.round(FX.oven.heat * 100) + '%' : '  empty'), 14, 66);
     if (FX.oven.id) facBar(c, 14, 76, W - 28, 26, FX.oven.heat, FX.oven.heat > 0.85 ? '#ff5a4a' : '#5dff7e', [0.55, 0.85]);
     c.fillStyle = FX.power.press ? '#d4ffd9' : '#2fa24f'; c.fillText('PRESS ' + (FX.power.press ? 'ON ' : 'OFF') + (FX.press.id ? '  loaded' : '  empty'), 14, 132);
@@ -866,7 +978,7 @@ function buildFactory() {
   });
   cs.position.set(cx, UP + 0.93, cz - 0.05); cs.lookAt(cx, UP + 0.93 + 1, cz - 0.05 - 0.45); scene.add(cs);
   FX.levers = {};
-  (ROD_ONLY ? [['furnace', cx, 'FURNACE']] : [['furnace', cx - 0.45, 'FURNACE'], ['oven', cx, 'OVEN'], ['press', cx + 0.45, 'PRESS']]).forEach(([k, x, n]) => {
+  (ROD_ONLY ? [] : [['furnace', cx - 0.45, 'FURNACE'], ['oven', cx, 'OVEN'], ['press', cx + 0.45, 'PRESS']]).forEach(([k, x, n]) => {
     const g = new THREE.Group(); g.add(pos(box(0.06, 0.3, 0.06, FMAT.steel), 0, 0.15, 0)); g.add(pos(new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshStandardMaterial({ color: k === 'oven' ? 0xff5a10 : k === 'furnace' ? 0xd02020 : 0xffc21a })), 0, 0.3, 0));
     add(g, x, UP + 0.9, cz - 0.15); FX.levers[k] = g;
     addControl(V3(x, UP + 1.05, cz - 0.15), () => FX.mine ? '' : ({ oven: '🔥 GLASS OVEN power', press: '⚙ RIM PRESS power', furnace: '🌋 FURNACE power' })[k] + ': ' + (FX.power[k] ? 'ON' : 'OFF') + '<br><span class="k">E</span> switch it ' + (FX.power[k] ? 'off' : 'on') + ' (costs a little while on)', () => intent({ type: 'f_act', at: 'power', arg: k }), 1.5, true);
@@ -874,7 +986,7 @@ function buildFactory() {
 
   // start: one empty base on the court
   if (isHost() && !FX.parts.size) { if (!ROD_ONLY) { const B = newPart('base', COURT.x, 0, COURT.z); B.st = 'court'; B.ly = 0; FX.court.base = B.id; }
-    const C = newPart('crucible', FURN.x + 0.05, 0.55, FURN.z); C.st = 'furnace'; C.y = 0.55; C.ly = 0; FX.furn.id = C.id; }
+    if (!ROD_ONLY) { const C = newPart('crucible', FURN.x + 0.05, 0.55, FURN.z); C.st = 'furnace'; C.y = 0.55; C.ly = 0; FX.furn.id = C.id; } }
 }
 
 // ---------- everyone: every frame ----------

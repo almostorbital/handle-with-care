@@ -217,35 +217,50 @@ function updateHUD() {
 
 // ---------- main loop ----------
 let last = performance.now(), sendT = 0, itemsT = 0, shiftT = 0, calmShown = -1;
+// one part of the game going wrong mustn't stop everything (before, any error froze the screen): each part runs on its own,
+// and the first time something breaks it says so in red at the bottom left (send a screenshot of it)
+const GAME_ERRS = new Set();
+function safe(name, f) {
+  try { f(); } catch (e) {
+    const at = ((e && e.stack) || '').split('\n').find(l => /\.js:\d+/.test(l)) || '', where = (at.match(/([\w-]+\.js:\d+)/) || [''])[0];
+    const key = name + ': ' + (e && e.message) + (where ? ' (' + where + ')' : '');
+    if (GAME_ERRS.has(key)) return; GAME_ERRS.add(key); console.error(e);
+    let d = document.getElementById('gameerr'); if (!d) { d = document.createElement('div'); d.id = 'gameerr'; d.style.cssText = 'position:fixed;left:8px;bottom:40px;max-width:60%;color:#ff6b6b;font:12px monospace;background:rgba(0,0,0,0.6);padding:4px 6px;z-index:50;pointer-events:none;white-space:pre-wrap'; document.body.appendChild(d); }
+    d.textContent = '⚠ game error · ' + [...GAME_ERRS].slice(-4).join('\n⚠ ');
+  }
+}
 function step(dt) {
   game.time += dt;
   if (isHost()) {
-    if (shift.phase === 'shift') hostShift(dt);
-    hostItems(dt);
-    itemsT -= dt; if (itemsT <= 0) { itemsT = 0.1; pushItems(); }
-    shiftT -= dt; if (shiftT <= 0) { shiftT = 0.5; pushShift(); }
+    if (shift.phase === 'shift') safe('shift', () => hostShift(dt));
+    safe('items', () => hostItems(dt));
+    itemsT -= dt; if (itemsT <= 0) { itemsT = 0.1; safe('sync items', pushItems); }
+    shiftT -= dt; if (shiftT <= 0) { shiftT = 0.5; safe('sync shift', pushShift); }
   }
-  updateLocal(dt);
-  facStep(dt);
-  findFocus();
-  renderItems(dt, game.time);
-  animMachines(game.time); animDecor(game.time);
-  animChambers(dt, game.time); animDoors(dt);
-  const loose = [...items.values()].filter(it => !it.cr && !it.bin && !it.locked);
-  updateSecurity(dt, game.time, loose);
-  $('breach').style.display = loose.length && game.playing() ? 'block' : 'none'; $('breach').textContent = '🚨 CONTAINMENT BREACH: ' + loose.length + ' goo loose · check the SECURITY cameras';
-  updateRemotes(dt);
-  updateParts(dt); updatePops(dt);
-  for (let i = zapGeo.length - 1; i >= 0; i--) { zapGeo[i].t += dt; if (zapGeo[i].t > 0.25) { scene.remove(zapGeo[i].l); zapGeo.splice(i, 1); } }
-  sendT -= dt; if (sendT <= 0) { sendT = 0.066; sendState(); }
-  const mins = Math.floor(shift.calm / 60); if (mins !== calmShown) { calmShown = mins; drawIncidents(mins); }
-  if (shake > 0) { shake = Math.max(0, shake - dt); camera.position.x += rand(-1, 1) * shake * 0.15; camera.position.y += rand(-1, 1) * shake * 0.15; }
-  updateHUD();
+  safe('you', () => updateLocal(dt));
+  safe('factory', () => facStep(dt));
+  safe('focus', findFocus);
+  safe('items', () => renderItems(dt, game.time));
+  safe('machines', () => { animMachines(game.time); animDecor(game.time); });
+  safe('rooms', () => { animChambers(dt, game.time); animDoors(dt); });
+  safe('security', () => {
+    const loose = [...items.values()].filter(it => !it.cr && !it.bin && !it.locked);
+    updateSecurity(dt, game.time, loose);
+    $('breach').style.display = loose.length && game.playing() ? 'block' : 'none'; $('breach').textContent = '🚨 CONTAINMENT BREACH: ' + loose.length + ' goo loose · check the SECURITY cameras';
+  });
+  safe('players', () => updateRemotes(dt));
+  safe('effects', () => { updateParts(dt); updatePops(dt); for (let i = zapGeo.length - 1; i >= 0; i--) { zapGeo[i].t += dt; if (zapGeo[i].t > 0.25) { scene.remove(zapGeo[i].l); zapGeo.splice(i, 1); } } });
+  sendT -= dt; if (sendT <= 0) { sendT = 0.066; safe('send', sendState); }
+  safe('hud', () => {
+    const mins = Math.floor(shift.calm / 60); if (mins !== calmShown) { calmShown = mins; drawIncidents(mins); }
+    if (shake > 0) { shake = Math.max(0, shake - dt); camera.position.x += rand(-1, 1) * shake * 0.15; camera.position.y += rand(-1, 1) * shake * 0.15; }
+    updateHUD();
+  });
 }
 function frame(now) {
+  requestAnimationFrame(frame);   // first, so nothing below can stop the next frame
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (!window.MANUAL) { step(dt); renderer.render(scene, camera); }
-  requestAnimationFrame(frame);
+  if (!window.MANUAL) { step(dt); safe('draw', () => renderer.render(scene, camera)); }
 }
 
 // ---------- start ----------

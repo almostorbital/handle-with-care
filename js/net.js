@@ -66,7 +66,8 @@ function setupConn(c) {
     if (!net.host) { netStatus('Lost the host. Refresh to play again.'); }
   });
 }
-function onNet(m, c) {
+function onNet(m, c) { safe('network ' + m.type, () => onNet2(m, c)); }
+function onNet2(m, c) {
   if (net.host && ['state', 'revive', 'bye', 'call', 'ball', 'wb'].includes(m.type)) netSend(m, c);   // pass it on
   switch (m.type) {
     case 'hello':

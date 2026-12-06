@@ -140,7 +140,8 @@ function ballNetSend(dt) {
 function ballNetGet(m) {
   const b = BALLS.find(b => b.m && b.m.userData.bid === m.id); if (!b) return;
   if (b === BALL && BALL.held) return;   // it's in your hands
-  const U = b.m.userData; U.own = m.from; U.tp = V3(m.p[0], m.p[1], m.p[2]); U.fy = m.p[1] - BALL.R + 0.05;   // fy: the floor it's over (as the sender has it) U.tv = V3(m.v[0], m.v[1], m.v[2]); U.rh = m.h; U.rr = m.r; U.sentRest = false;
+  const U = b.m.userData; U.own = m.from; U.tp = V3(m.p[0], m.p[1], m.p[2]); U.fy = m.p[1] - BALL.R + 0.05;
+  U.tv = V3(m.v[0], m.v[1], m.v[2]); U.rh = m.h; U.rr = m.r; U.sentRest = false;   // fy: the floor it's over (as the sender has it)
   b.v.copy(U.tv); b.rest = !!m.r;
 }
 // ---------- the basketball hoop on the spawn room's north wall: backboard, rim and net. The ball bounces off the rim and board; a basket says so ----------

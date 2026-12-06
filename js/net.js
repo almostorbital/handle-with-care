@@ -76,6 +76,7 @@ function onNet(m, c) {
       break;
     case 'welcome':
       local.color = m.color; applyItems(m.items); applyShift(m.shift);
+      { const k = m.color || 1, side = k % 2 ? 1 : -1; local.pos.x = SPAWN.x + side * 1.3 * Math.ceil(k / 2); local.pos.z = SPAWN.z + 0.6; }   // don't start inside the host: stand beside them
       for (const [x, z, s, foam, y, w] of m.puddles || []) addPuddle(x, z, s, foam, y || 0, !!w);
       wbLoad(m.wb); if (m.alarm) setAlarm(true);
       break;
@@ -109,6 +110,7 @@ function sendState() {
 function updateRemotes(dt) {
   for (const R of remotes.values()) {
     animSuit(R.av, R, dt);
+    R.av.g.visible = Math.hypot(R.x - camera.position.x, R.z - camera.position.z) > 0.45 || Math.abs((R.y || 0) + 1.2 - camera.position.y) > 1.2;   // right on top of you: hide them, or you'd be looking at the inside of their head
     const show = placeLabel(R.tag, V3(R.x, (R.ko > 0 ? 0.9 : R.y + 2.25), R.z));
     if (show) R.tag.textContent = R.ko > 0 ? '💫 ' + R.name + ' (hold E to help)' : R.name;
   }

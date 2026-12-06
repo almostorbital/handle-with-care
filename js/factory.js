@@ -587,6 +587,10 @@ function segBox(P, Q, w) {   // where (0..1) the segment P->Q first enters wall 
 }
 function rodHit(p, held) {   // first spot along the rod's real shape that's inside a wall (not counting the bit in someone's hands): { q, w, s }
   const W = rodWorld(p), near = 0.12;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;   // only walls near the rod are worth testing
+  for (const q of W) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
+  const walls = WALLS.filter(w => !w.step && !(w.door && !w.door.locked) && w.x1 > x0 - 0.2 && w.x0 < x1 + 0.2 && w.z1 > z0 - 0.2 && w.z0 < z1 + 0.2 && w.y1 > y0 - 0.1 && (w.y0 || 0) < y1 + 0.1);
+  if (!walls.length) return null;
   for (let i = 0; i < W.length - 1; i++) {
     let s0 = i * ROD_SEG, s1 = s0 + ROD_SEG, P = W[i], Q = W[i + 1];
     for (const h of held) {   // trim off the bit in someone's hand
@@ -595,7 +599,7 @@ function rodHit(p, held) {   // first spot along the rod's real shape that's ins
     }
     if (!P) continue;
     let best = 2, bw = null;
-    for (const w of WALLS) { if (w.step || (w.door && !w.door.locked)) continue; const t = segBox(P, Q, w); if (t >= 0 && t < best) { best = t; bw = w; } }
+    for (const w of walls) { const t = segBox(P, Q, w); if (t >= 0 && t < best) { best = t; bw = w; } }
     if (bw) return { q: P.clone().lerp(Q, best), w: bw, s: s0 + (s1 - s0) * best };
   }
   return null;

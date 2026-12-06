@@ -711,7 +711,7 @@ function facHeld() { return !!FX.mine; }
 function facHand() {
   const p = local.pos, f = V3(-Math.sin(local.yaw), 0, -Math.cos(local.yaw)), m = FX.mine;
   const long = m && m.p && m.p.k === 'pole';
-  const h = { x: p.x + f.x * (long ? 0.24 : 0.6), y: p.y + (long ? 1.02 : 1.05), z: p.z + f.z * (long ? 0.24 : 0.6), yaw: local.yaw, pitch: local.pitch };   // a rod: where your character's hands are (see charWalk's rod pose)
+  const h = { x: p.x + f.x * (long ? 0.26 : 0.6), y: p.y + (long ? 1.11 : 1.05), z: p.z + f.z * (long ? 0.26 : 0.6), yaw: local.yaw, pitch: local.pitch };   // a rod: where your character's hands are (see charWalk's rod pose)
   const q = { x: h.x, z: h.z }; pushOut(q, 0.12, h.y); h.x = q.x; h.z = q.z;
   return h;
 }

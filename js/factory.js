@@ -53,7 +53,7 @@ function inWall(x, y, z) {
   for (const w of WALLS) { if (w.door && !w.door.locked) continue; if (x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1 && y > (w.y0 || 0) && y < w.y1) return true; }
   return false;
 }
-function poleHandles(p) { return p.a & 1 ? [0, 2.4] : [0, POLE_L]; }
+function poleHandles(p) { return p.a & 1 ? [0.15, 2.4] : [0.15, POLE_L - 0.15]; }   // where hands go: on the grips, 15 cm in from each end
 function polePt(p, s) { return V3(p.x + p.ax * s, p.y + p.ay * s, p.z + p.az * s); }
 const _fm4 = new THREE.Matrix4();
 function poleBasis(ax, ay, az) {
@@ -592,15 +592,14 @@ function rodHit(p, held) {   // first spot along the rod's real shape that's ins
   const walls = WALLS.filter(w => !w.step && !(w.door && !w.door.locked) && w.x1 > x0 - 0.2 && w.x0 < x1 + 0.2 && w.z1 > z0 - 0.2 && w.z0 < z1 + 0.2 && w.y1 > y0 - 0.1 && (w.y0 || 0) < y1 + 0.1);
   if (!walls.length) return null;
   for (let i = 0; i < W.length - 1; i++) {
-    let s0 = i * ROD_SEG, s1 = s0 + ROD_SEG, P = W[i], Q = W[i + 1];
-    for (const h of held) {   // trim off the bit in someone's hand
-      if (h <= s0 + near && h >= s0 - near) { const c = (h + near - s0) / ROD_SEG; if (c >= 1) { P = null; break; } P = P.clone().lerp(Q, c); s0 = h + near; }
-      if (h >= s1 - near && h <= s1 + near) { const c = (s1 - (h - near)) / (s1 - s0); if (c >= 1) { P = null; break; } Q = Q.clone().lerp(P, c); s1 = h - near; }
+    const a = i * ROD_SEG, b = a + ROD_SEG; let parts = [[a, b]];   // this bit of rod, minus what's in someone's hands
+    for (const h of held) parts = parts.flatMap(([u, v]) => { const lo = h - near, hi = h + near; if (hi <= u || lo >= v) return [[u, v]]; const r = []; if (lo > u) r.push([u, lo]); if (hi < v) r.push([hi, v]); return r; });
+    for (const [u, v] of parts) {
+      const P = W[i].clone().lerp(W[i + 1], (u - a) / ROD_SEG), Q = W[i].clone().lerp(W[i + 1], (v - a) / ROD_SEG);
+      let best = 2, bw = null;
+      for (const w of walls) { const t = segBox(P, Q, w); if (t >= 0 && t < best) { best = t; bw = w; } }
+      if (bw) return { q: P.clone().lerp(Q, best), w: bw, s: u + (v - u) * best };
     }
-    if (!P) continue;
-    let best = 2, bw = null;
-    for (const w of walls) { const t = segBox(P, Q, w); if (t >= 0 && t < best) { best = t; bw = w; } }
-    if (bw) return { q: P.clone().lerp(Q, best), w: bw, s: s0 + (s1 - s0) * best };
   }
   return null;
 }
@@ -712,7 +711,7 @@ function facHeld() { return !!FX.mine; }
 function facHand() {
   const p = local.pos, f = V3(-Math.sin(local.yaw), 0, -Math.cos(local.yaw)), m = FX.mine;
   const long = m && m.p && m.p.k === 'pole';
-  const h = { x: p.x + f.x * (long ? 0.45 : 0.6), y: p.y + (long ? 1.0 : 1.05), z: p.z + f.z * (long ? 0.45 : 0.6), yaw: local.yaw, pitch: local.pitch };
+  const h = { x: p.x + f.x * (long ? 0.24 : 0.6), y: p.y + (long ? 1.02 : 1.05), z: p.z + f.z * (long ? 0.24 : 0.6), yaw: local.yaw, pitch: local.pitch };   // a rod: where your character's hands are (see charWalk's rod pose)
   const q = { x: h.x, z: h.z }; pushOut(q, 0.12, h.y); h.x = q.x; h.z = q.z;
   return h;
 }

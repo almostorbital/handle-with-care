@@ -236,6 +236,13 @@ function animBall(dt) {
         U.tv.y -= 9.81 * dt; U.tp.addScaledVector(U.tv, dt);
         const fl = floorAt(U.tp.x, U.tp.z, U.fy !== undefined ? U.fy : U.tp.y) + BALL.R; if (U.tp.y < fl) { U.tp.y = fl; U.tv.y = 0; }
       }
+      const H = U.rh && remotes.get(U.own);
+      if (H && U.tp) {   // held: where they hold it, pulled in to where their arms can reach (their arms reach for it: holdGrips / charReach)
+        const f = V3(-Math.sin(H.yaw), 0, -Math.cos(H.yaw)), rt = V3(Math.cos(H.yaw), 0, -Math.sin(H.yaw)), o = U.tp.clone().sub(V3(H.x, H.y || 0, H.z));
+        const want = V3(H.x, H.y || 0, H.z).addScaledVector(f, clamp(o.dot(f), 0.22, 0.3)).addScaledVector(rt, clamp(o.dot(rt), -0.08, 0.08));
+        want.y = (H.y || 0) + clamp(o.y, BALL.R + 0.05, 1.25);
+        b.m.position.lerp(want, Math.min(1, dt * 20)); continue;
+      }
       b.m.position.lerp(U.tp, Math.min(1, dt * 14));
       const fl = floorAt(b.m.position.x, b.m.position.z, U.fy !== undefined ? U.fy : b.m.position.y) + BALL.R; if (b.m.position.y < fl) b.m.position.y = fl;
       continue;

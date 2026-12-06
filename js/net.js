@@ -108,8 +108,22 @@ function sendState() {
   netSend({ type: 'state', id: local.id, name: local.name, color: local.color, x: +local.pos.x.toFixed(2), y: +local.pos.y.toFixed(2), z: +local.pos.z.toFixed(2), yaw: +local.yaw.toFixed(2),
     speed: +local.speed.toFixed(1), ko: local.ko, hold: local.hold, carry: FX.mine && FX.mine.p ? 2 : (local.hold || BALL.held || ROD.hand) ? 1 : 0, suit: local.suit, hx: it && it.x, hy: it && it.y, hz: it && it.z, hry: it && it.ry });
 }
+// where someone's hands should be: on the sides of a ball they hold, or on a rod either side of where they grip it (null: nothing to grip)
+function holdGrips(R) {
+  const f = V3(-Math.sin(R.yaw), 0, -Math.cos(R.yaw)), rt = V3(Math.cos(R.yaw), 0, -Math.sin(R.yaw));
+  const b = BALLS.find(b => b.m && b.m.userData.rh && b.m.userData.own === R.id);
+  if (b) { const c = b.m.position; return [c.clone().addScaledVector(rt, BALL.R * 0.85), c.clone().addScaledVector(rt, -BALL.R * 0.85)]; }
+  for (const p of FX.parts.values()) {
+    const i = p.h.indexOf(R.id); if (i < 0) continue;
+    if (p.k !== 'pole') return null;
+    const g = polePt(p, poleHandles(p)[i]), d = V3(p.ax, p.ay, p.az);
+    return [g.clone().addScaledVector(d, 0.08), g.clone().addScaledVector(d, -0.08)];
+  }
+  return null;
+}
 function updateRemotes(dt) {
   for (const R of remotes.values()) {
+    R.ik = holdGrips(R);
     animSuit(R.av, R, dt);
     R.av.g.visible = Math.hypot(R.x - camera.position.x, R.z - camera.position.z) > 0.45 || Math.abs((R.y || 0) + 1.2 - camera.position.y) > 1.2;   // right on top of you: hide them, or you'd be looking at the inside of their head
     const show = placeLabel(R.tag, V3(R.x, (R.ko > 0 ? 0.9 : R.y + 2.25), R.z));

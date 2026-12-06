@@ -267,7 +267,7 @@ function charPlay(c, name) { if (c.cur === name || !c.acts[name]) return; const 
 function charWalk(c, R, dt) {
   if (!c.bones) {
     c.bones = {}; const want = { ul: /upperleg\.?l/i, ur: /upperleg\.?r/i, ll: /lowerleg\.?l/i, lr: /lowerleg\.?r/i, al: /upperarm\.?l/i, ar: /upperarm\.?r/i, fl: /lowerarm\.?l/i, fr: /lowerarm\.?r/i };
-    c.g.traverse(o => { if (!o.isBone) return; for (const k in want) if (!c.bones[k] && want[k].test(o.name)) c.bones[k] = { b: o, q0: o.quaternion.clone(), x: 0, y: 0, z: 0 }; });
+    c.g.traverse(o => { if (!o.isBone) return; for (const k in want) if (!c.bones[k] && want[k].test(o.name)) c.bones[k] = { b: o, q0: o.quaternion.clone(), x: 0, y: 0, z: 0 }; if (/^hand\.?l/i.test(o.name)) c.hl = o; if (/^hand\.?r/i.test(o.name)) c.hr = o; });
     c.y0 = c.g.position.y; c.ly = R.y || 0; c.vy = 0; c.t = 0; c.ph = 0; c.lean = 0;
   }
   dt = Math.min(dt, 0.1); c.t += dt;
@@ -284,7 +284,9 @@ function charWalk(c, R, dt) {
     const kn = run ? 1.3 : 0.8;
     T.ll = [0, -Math.max(0, -Math.cos(c.ph)) * amt * kn]; T.lr = [0, -Math.max(0, Math.cos(c.ph)) * amt * kn];
     const carry = R.carry || (R.hold ? 1 : 0);
-    if (carry) { T.al = [-1.1, -1.0, 1.4]; T.ar = [1.1, 1.0, 1.4]; T.fl = [0, 0]; T.fr = [0, 0]; }   // holding something (a box, the ball, the end of a rod): both hands together out front (found by search: the hands end up 5 cm apart)
+    // poses found by search over the shoulder angles ([Y, Z, X]): wrists 44 cm apart round a ball or box, 16 cm apart side by side on a rod
+    if (carry === 2) { T.al = [-0.7, -0.8, 1.5]; T.ar = [0.7, 0.8, 1.5]; T.fl = [0, 0]; T.fr = [0, 0]; }
+    else if (carry) { T.al = [-0.6, -0.7, 1.1]; T.ar = [0.6, 0.7, 1.1]; T.fl = [0, 0]; T.fr = [0, 0]; }
     else {
       const idle = (1 - amt) * Math.sin(c.t * 1.7) * 0.05, elb = run ? 1.2 : 0.25 * amt + 0.1;
       T.al = [-sw * 0.9, -D + idle]; T.ar = [-sw * 0.9, D - idle]; T.fl = [-elb, 0]; T.fr = [elb, 0];
@@ -301,6 +303,28 @@ function charWalk(c, R, dt) {
   c.g.rotation.x = c.lean;
   c.g.position.y = air ? 0 : Math.abs(Math.sin(c.ph)) * amt * (run ? 0.07 : 0.035) + (1 - amt) * Math.sin(c.t * 1.7) * 0.006;
 }
+// holding for real: each arm turns at the shoulder so its hand lands on a grip point (the side of the ball, the rod where they hold it).
+// The arms keep their length, so if the thing is out of reach the hand gets as close as it can
+const _ikA = new THREE.Quaternion(), _ikB = new THREE.Quaternion(), _ikD = new THREE.Quaternion();
+function charReach(S, c, ik) {
+  if (!c.hl || !c.hr) return;
+  S.g.updateMatrixWorld(true);
+  const L = c.bones.al, Rr = c.bones.ar; if (!L || !Rr) return;
+  let [tL, tR] = ik;
+  const sL = L.b.getWorldPosition(V3()), sR = Rr.b.getWorldPosition(V3());
+  if (tL.distanceTo(sL) + tR.distanceTo(sR) > tL.distanceTo(sR) + tR.distanceTo(sL)) [tL, tR] = [tR, tL];   // each hand takes the grip on its own side
+  for (const [B, hand, t, sh] of [[L, c.hl, tL, sL], [Rr, c.hr, tR, sR]]) {
+    const hp = hand.getWorldPosition(V3()), a = hp.sub(sh), b = t.clone().sub(sh); if (a.lengthSq() < 1e-6 || b.lengthSq() < 1e-6) continue;
+    _ikD.setFromUnitVectors(a.normalize(), b.normalize());
+    B.b.getWorldQuaternion(_ikA); B.b.parent.getWorldQuaternion(_ikB);
+    B.b.quaternion.copy(_ikB.invert().multiply(_ikD.multiply(_ikA)));
+    B.b.updateMatrixWorld(true);
+  }
+}
+function charHands(R) {   // the point between someone's hands (where a ball they hold sits), or null
+  const c = R && R.av && R.av.coat; if (!c || !c.hl || !c.hr || !c.g.visible) return null;
+  R.av.g.updateMatrixWorld(true); return c.hl.getWorldPosition(V3()).add(c.hr.getWorldPosition(V3())).multiplyScalar(0.5);
+}
 function animSuit(S, R, dt) {
   if (S.coat) {   // the downloaded models
     S.coat.g.visible = !R.suit; S.haz.g.visible = !!R.suit;
@@ -310,6 +334,7 @@ function animSuit(S, R, dt) {
     if (!Object.keys(c.acts).length) charWalk(c, R, dt); else c.mixer.update(dt);
     S.g.rotation.x = R.ko > 0 ? -Math.PI / 2 : 0;
     S.g.position.set(R.x, (R.y || 0) + (R.ko > 0 ? 0.3 : 0), R.z); S.g.rotation.y = R.yaw + Math.PI;
+    if (c === S.coat && R.ik && !(R.ko > 0)) charReach(S, c, R.ik);
     return;
   }
   R.bob = (R.bob || 0) + dt * R.speed * 2.6;

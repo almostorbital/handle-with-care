@@ -1,0 +1,112 @@
+"use strict";
+// ---------- co-op over PeerJS: the host runs the lab, everyone else copies it ----------
+const net = { on: false, host: false, id: 'solo', code: '', peer: null, conns: [], colors: 1 };
+const PEER_PREFIX = 'hwc-lab-';
+function netSend(m, except) {
+  if (!net.on) { if (m.type === 'revive' && m.who === local.id) wake(m.by); return; }
+  m.from = m.from || net.id;
+  for (const c of net.conns) if (c !== except && c.open) { try { c.send(m); } catch (e) {} }
+}
+// things you want the host to do (grab, throw, open, buy...). Solo: you are the host.
+function intent(m) { if (isHost()) hostIntent(local.id, m); else netSend(m); }
+function hostIntent(pid, m) {
+  if (m.type && m.type.startsWith('f_')) { hostFactory(pid, m); return; }
+  if (m.type === 'grab') hostGrab(pid, m.id);
+  else if (m.type === 'release') hostRelease(pid, m);
+  else if (m.type === 'open') hostOpen(pid, m.id);
+  else if (m.type === 'ko') { hostDropAll(pid); shift.kos++; const P = PLAYERS.get(pid); sendEv({ k: 'kotell', who: pid, name: P ? P.name : 'Someone', why: m.why }); for (const it of items.values()) if (it.h === pid) it.h = ''; }
+  else if (m.type === 'buy') hostBuy(m.k);
+  else if (m.type === 'analyze') chamberAnalyze(CHAMBERS[m.i]);
+  else if (m.type === 'cdoor') contamDoor(pid, m.lock);
+  else if (m.type === 'lockdoor') lockDoor(m.id);
+  else if (m.type === 'alarm') sendEv({ k: 'alarm', on: !ALARM.on });
+  else if (m.type === 'ctl') sendEv({ k: 'ctl', i: m.i });
+  else if (m.type === 'rod') hostRod(m);
+  else if (m.type === 'rdrop') hostRodDrop(m);
+  else if (m.type === 'rpick') hostRodPick(pid, m);
+  else if (m.type === 'coreOut') sendEv({ k: 'coreOut', i: m.i, who: pid });
+  else if (m.type === 'lockall') { const lock = DOORS.some(D => !D.locked); for (const D of DOORS) if (D.locked !== lock) lockDoor(D.id); }
+  else if (m.type === 'burn') burnRoom();
+  else if (m.type === 'next') { if (pid === local.id) startDay(); }
+}
+function sendEv(e) { handleEv(e); if (net.on && net.host) netSend({ type: 'ev', e }); }
+function pushItems() { if (net.on && net.host) netSend({ type: 'items', a: snapItems() }); }
+
+function netStatus(t) { $('net').innerHTML = t || ''; $('net').style.display = t ? 'block' : 'none'; }
+function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let s = ''; for (let i = 0; i < 4; i++) s += A[Math.floor(Math.random() * A.length)]; return s; }
+function hostGame(done) {
+  if (!window.Peer) { netStatus('Co-op needs the internet (PeerJS did not load).'); return; }
+  net.code = newCode(); net.host = true;
+  const peer = net.peer = new Peer(PEER_PREFIX + net.code);
+  peer.on('open', id => { net.on = true; net.id = id; local.id = id; netStatus('Hosting · code <b>' + net.code + '</b> · tell your friends'); done && done(); });
+  peer.on('connection', c => setupConn(c));
+  peer.on('error', e => netStatus('Co-op error: ' + e.type));
+}
+function joinGame(code, done) {
+  if (!window.Peer) { netStatus('Co-op needs the internet (PeerJS did not load).'); return; }
+  net.code = code.toUpperCase().trim(); net.host = false;
+  const peer = net.peer = new Peer();
+  peer.on('open', id => {
+    net.id = id; local.id = id;
+    const c = peer.connect(PEER_PREFIX + net.code, { reliable: true });
+    c.on('open', () => { net.on = true; c.send({ type: 'hello', name: local.name, from: id }); netStatus('Joined lab <b>' + net.code + '</b>'); done && done(); });
+    setupConn(c);
+  });
+  peer.on('error', e => netStatus(e.type === 'peer-unavailable' ? 'No lab with code ' + net.code + '.' : 'Co-op error: ' + e.type));
+}
+function setupConn(c) {
+  net.conns.push(c);
+  c.on('data', m => onNet(m, c));
+  c.on('close', () => {
+    net.conns.splice(net.conns.indexOf(c), 1);
+    const pid = c.peer;
+    dropRemote(pid);
+    if (net.host) hostDropAll(pid);
+    if (net.host) { for (const it of items.values()) if (it.h === pid) it.h = ''; netSend({ type: 'bye', id: pid }); }
+    if (!net.host) { netStatus('Lost the host. Refresh to play again.'); }
+  });
+}
+function onNet(m, c) {
+  if (net.host && ['state', 'revive', 'bye', 'call'].includes(m.type)) netSend(m, c);   // pass it on
+  switch (m.type) {
+    case 'hello':
+      if (!net.host) break;
+      c.send({ type: 'welcome', color: net.colors++ % SUIT_COLORS.length, items: snapItems(), shift: snapShift(), puddles: puddles.map(p => [p.x, p.z, p.s, p.foam ? 1 : 0, p.y || 0, p.water ? 1 : 0]) });
+      toast('🧪 ' + m.name + ' joined the lab!', 3);
+      break;
+    case 'welcome':
+      local.color = m.color; applyItems(m.items); applyShift(m.shift);
+      for (const [x, z, s, foam, y, w] of m.puddles || []) addPuddle(x, z, s, foam, y || 0, !!w);
+      break;
+    case 'state': {
+      let R = remotes.get(m.id);
+      if (!R) { R = { id: m.id, name: m.name, av: makeSuit(SUIT_COLORS[m.color % SUIT_COLORS.length]), tag: document.createElement('div') }; R.tag.className = 'tag'; R.tag.textContent = m.name; $('labels').appendChild(R.tag); remotes.set(m.id, R); }
+      Object.assign(R, { name: m.name, x: m.x, y: m.y, z: m.z, yaw: m.yaw, speed: m.speed, ko: m.ko, hold: m.hold, suit: m.suit });
+      PLAYERS.set(m.id, { id: m.id, name: m.name, x: m.x, y: m.y, z: m.z, speed: m.speed, ko: m.ko, suit: m.suit });
+      if (net.host && m.hold) hostHold(m.id, { id: m.hold, x: m.hx, y: m.hy, z: m.hz, ry: m.hry });
+      break;
+    }
+    case 'bye': dropRemote(m.id); break;
+    case 'revive': if (m.who === local.id) wake(m.by); break;
+    case 'call': showCall(m.name, m.text, m.from); if (m.to && window.ringPhones) ringPhones(m.to); break;
+    case 'items': if (!net.host) applyItems(m.a); break;
+    case 'ev': if (!net.host) handleEv(m.e); break;
+    case 'shift': if (!net.host) applyShift(m.s); break;
+    case 'fac': if (!net.host) facApply(m.s); break;
+    default: if (net.host) hostIntent(m.from, m);
+  }
+}
+function dropRemote(id) { const R = remotes.get(id); if (!R) return; scene.remove(R.av.g); R.tag.remove(); remotes.delete(id); PLAYERS.delete(id); }
+function sendState() {
+  if (!net.on) return;
+  const it = heldItem();
+  netSend({ type: 'state', id: local.id, name: local.name, color: local.color, x: +local.pos.x.toFixed(2), y: +local.pos.y.toFixed(2), z: +local.pos.z.toFixed(2), yaw: +local.yaw.toFixed(2),
+    speed: +local.speed.toFixed(1), ko: local.ko, hold: local.hold, suit: local.suit, hx: it && it.x, hy: it && it.y, hz: it && it.z, hry: it && it.ry });
+}
+function updateRemotes(dt) {
+  for (const R of remotes.values()) {
+    animSuit(R.av, R, dt);
+    const show = placeLabel(R.tag, V3(R.x, (R.ko > 0 ? 0.9 : R.y + 2.25), R.z));
+    if (show) R.tag.textContent = R.ko > 0 ? '💫 ' + R.name + ' (hold E to help)' : R.name;
+  }
+}

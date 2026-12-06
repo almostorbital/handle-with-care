@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handle With Care</title>
+<style>
+  :root { --ink: #f4f8ff; --dim: #9aa8b4; --hi: #ffd23f; --ok: #5fd85a; --bad: #ff5a4a; --panel: rgba(8, 14, 20, 0.86); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; color: var(--ink); font-family: "Trebuchet MS", Verdana, sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; top: 12px; left: 12px; background: var(--panel); padding: 10px 14px; border-radius: 10px; font-size: 17px; line-height: 1.45; border-left: 4px solid var(--hi); }
+  .dim { color: var(--dim); font-size: 14px; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255,255,255,0.8); pointer-events: none; }
+  #focus { position: fixed; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); text-align: center; font-size: 16px; text-shadow: 0 2px 4px #000; pointer-events: none; line-height: 1.5; }
+  .k { display: inline-block; background: #eee; color: #111; border-radius: 4px; padding: 0 6px; font-weight: bold; font-size: 13px; }
+  #toast { position: fixed; top: 22%; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: bold; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity 0.3s; pointer-events: none; text-align: center; max-width: 90vw; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .pop { position: absolute; transform: translate(-50%, -50%); font-weight: bold; font-size: 20px; text-shadow: 0 2px 4px #000; white-space: nowrap; }
+  .tag { position: absolute; transform: translate(-50%, -100%); background: rgba(0,0,0,0.55); padding: 2px 8px; border-radius: 6px; font-size: 13px; white-space: nowrap; }
+  #help { position: fixed; bottom: 10px; left: 12px; font-size: 13px; color: var(--dim); line-height: 1.8; }
+  #ko { display: none; position: fixed; inset: 0; background: radial-gradient(circle, rgba(0,0,0,0) 30%, rgba(40,0,0,0.75) 100%); text-align: center; padding-top: 30vh; pointer-events: none; }
+  #ko b { font-size: 46px; color: var(--bad); text-shadow: 0 3px 8px #000; }
+  #ko div { font-size: 18px; margin-top: 10px; text-shadow: 0 2px 4px #000; }
+  #dose, #revive { display: none; position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); width: 260px; background: var(--panel); border-radius: 8px; padding: 6px 10px; font-size: 13px; text-align: center; }
+  #revive { bottom: 110px; }
+  .bar { height: 8px; background: #333; border-radius: 4px; margin-top: 4px; overflow: hidden; } .bar i { display: block; height: 100%; width: 0; }
+  #gasfx { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.6s; background: radial-gradient(circle, rgba(120,255,60,0.15) 20%, rgba(80,200,30,0.7) 100%); }
+  #visor { display: none; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse 60% 55% at 50% 50%, rgba(0,0,0,0) 85%, rgba(20,20,10,0.92) 100%); box-shadow: inset 0 0 0 9999px rgba(255,220,80,0.05); }
+  #breach { display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(160,10,10,0.85); padding: 8px 16px; border-radius: 8px; font-weight: bold; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: 0.55; } }
+  #net { display: none; position: fixed; top: 12px; right: 12px; background: var(--panel); padding: 8px 12px; border-radius: 8px; font-size: 14px; }
+  #menu { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 32px)); max-height: 86vh; overflow: auto; background: var(--panel); border: 2px solid #2f5f8a; border-radius: 14px; padding: 20px 24px; box-sizing: border-box; }
+  #menu h1 { margin: 0 0 4px; font-size: 30px; } #menu h2 { margin: 0 0 14px; font-size: 16px; color: var(--dim); font-weight: normal; } #menu h3 { margin: 16px 0 8px; }
+  .stats div { padding: 3px 0; font-size: 17px; }
+  .up { background: rgba(255,255,255,0.06); border-radius: 8px; padding: 8px 12px; margin: 6px 0; cursor: pointer; } .up:hover { background: rgba(255,210,63,0.15); } .up.owned { opacity: 0.6; cursor: default; }
+  button { font: inherit; font-weight: bold; font-size: 17px; padding: 10px 18px; margin-top: 14px; border: 0; border-radius: 8px; background: var(--hi); color: #111; cursor: pointer; }
+  button.alt { background: #2f5f8a; color: #fff; }
+  #title, #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 30%, rgba(20,40,60,0.85), rgba(5,8,12,0.95)); }
+  #title { display: none; }
+  .card { width: min(520px, calc(100vw - 32px)); text-align: center; }
+  .card h1 { font-size: 44px; margin: 0; color: var(--hi); letter-spacing: 1px; } .card p { color: var(--dim); line-height: 1.5; }
+  input { font: inherit; font-size: 17px; padding: 9px 12px; border-radius: 8px; border: 2px solid #2f5f8a; background: #0b1520; color: var(--ink); width: 180px; }
+  .row { margin-top: 12px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; align-items: center; } .row button { margin-top: 0; }
+  @media (max-width: 600px) { #help { display: none; } #hud { font-size: 14px; } }
+</style>
+</head>
+<body>
+<div id="gasfx"></div><div id="visor"></div><div id="labels"></div><div id="breach"></div>
+<div id="hud"></div>
+<div id="cross"></div>
+<div id="focus"></div>
+<div id="toast"></div>
+<div id="net"></div>
+<div id="dose"><span id="doseLbl">☢ radiation dose</span><div class="bar"><i id="doseBar" style="background:#5fd85a"></i></div></div>
+<div id="revive">helping them up...<div class="bar"><i id="reviveBar" style="background:#ffd23f"></i></div></div>
+<div id="ko"><b>KNOCKED OUT</b><div id="koWhy"></div><div>A teammate can help you up (hold E on you) · back up in <span id="koT"></span></div></div>
+<div id="help"><span class="k">WASD</span> move · <span class="k">Shift</span> run · <span class="k">Space</span> jump · <span class="k">E</span> pick up / drop / use · <span class="k">F</span> pry a crate open · <span class="k">Click</span> throw · <span class="k">Q</span> drop</div>
+<div id="menu"></div>
+<div id="loading"><div class="card"><h1>Handle With Care</h1><p>Unpacking the lab...</p></div></div>
+<div id="title"><div class="card">
+  <h1>☣ Handle With Care</h1>
+  <p>You work at the cheapest hazardous-disposal lab in town. Strange crates arrive at the dock all day.<br>
+  They're full of black goo. Suit up, look at it under a microscope in the contamination room, and have whoever's in the control room read the result off the phone. Then throw it in the right machine before it grows, hunts and kills someone.<br>
+  Make the daily quota or you're fired.</p>
+  <div class="row"><input id="name" placeholder="your name" maxlength="14"></div>
+  <div class="row"><button id="solo">Play solo</button><button id="host" class="alt">Host co-op</button></div>
+  <div class="row"><input id="code" placeholder="lab code" maxlength="4" style="width:110px;text-transform:uppercase"><button id="join" class="alt">Join</button></div>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="models/hanglight.js"></script>
+<script src="models/shelf.js"></script>
+<script src="models/breaker.js"></script>
+<script src="models/cctv.js"></script>
+<script src="models/hazmat.js"></script>
+<script src="models/worker.js"></script>
+<script src="models/doordouble.js"></script>
+<script src="models/doorsingle.js"></script>
+<script src="models/labmap.js"></script>
+<script src="models/keypad.js"></script>
+<script src="models/seccam.js"></script>
+<script src="models/fluolight.js"></script>
+<script src="models/ctrlpanel.js"></script>
+<script src="models/ctrlsystem.js"></script>
+<script src="models/officewin.js"></script>
+<script src="models/phone.js"></script>
+<script src="models/intercom.js"></script>
+<script src="models/oldmonitor.js"></script>
+<script src="models/locker.js"></script>
+<script src="models/locker2.js"></script>
+<script src="models/locker3.js"></script>
+<script src="models/phone2.js"></script>
+<script src="models/idcard.js"></script>
+<script src="models/marker.js"></script>
+<script src="models/eraser.js"></script>
+<script src="models/basketball.js"></script>
+<script src="models/hoop.js"></script>
+<script src="models/vending.js"></script>
+<script src="models/office_mug.js"></script>
+<script src="models/office_table.js"></script>
+<script src="models/office_coffeemaker.js"></script>
+<script src="models/office_watercooler.js"></script>
+<script src="models/whiteboard.js"></script>
+<script src="models/tvscreen.js"></script>
+<script src="js/core.js"></script>
+<script src="js/lab.js"></script>
+<script src="js/plant.js"></script>
+<script src="js/props.js"></script>
+<script src="js/factory.js"></script>
+<script src="js/hazards.js"></script>
+<script src="js/player.js"></script>
+<script src="js/net.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

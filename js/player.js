@@ -267,7 +267,7 @@ function charPlay(c, name) { if (c.cur === name || !c.acts[name]) return; const 
 function charWalk(c, R, dt) {
   if (!c.bones) {
     c.bones = {}; const want = { ul: /upperleg\.?l/i, ur: /upperleg\.?r/i, ll: /lowerleg\.?l/i, lr: /lowerleg\.?r/i, al: /upperarm\.?l/i, ar: /upperarm\.?r/i, fl: /lowerarm\.?l/i, fr: /lowerarm\.?r/i };
-    c.g.traverse(o => { if (!o.isBone) return; for (const k in want) if (!c.bones[k] && want[k].test(o.name)) c.bones[k] = { b: o, q0: o.quaternion.clone(), y: 0, z: 0 }; });
+    c.g.traverse(o => { if (!o.isBone) return; for (const k in want) if (!c.bones[k] && want[k].test(o.name)) c.bones[k] = { b: o, q0: o.quaternion.clone(), x: 0, y: 0, z: 0 }; });
     c.y0 = c.g.position.y; c.ly = R.y || 0; c.vy = 0; c.t = 0; c.ph = 0; c.lean = 0;
   }
   dt = Math.min(dt, 0.1); c.t += dt;
@@ -284,18 +284,17 @@ function charWalk(c, R, dt) {
     const kn = run ? 1.3 : 0.8;
     T.ll = [0, -Math.max(0, -Math.cos(c.ph)) * amt * kn]; T.lr = [0, -Math.max(0, Math.cos(c.ph)) * amt * kn];
     const carry = R.carry || (R.hold ? 1 : 0);
-    if (carry === 2) { T.al = [-0.95, -0.75]; T.ar = [0.95, 0.75]; T.fl = [-0.35, 0]; T.fr = [0.35, 0]; }   // hanging on to a rod: both hands low out front, on the end of it
-    else if (carry) { T.al = [-1.25, -0.3]; T.ar = [1.25, 0.3]; T.fl = [-0.25, 0]; T.fr = [0.25, 0]; }   // carrying something (a box, the ball) out front
+    if (carry) { T.al = [-1.1, -1.0, 1.4]; T.ar = [1.1, 1.0, 1.4]; T.fl = [0, 0]; T.fr = [0, 0]; }   // holding something (a box, the ball, the end of a rod): both hands together out front (found by search: the hands end up 5 cm apart)
     else {
       const idle = (1 - amt) * Math.sin(c.t * 1.7) * 0.05, elb = run ? 1.2 : 0.25 * amt + 0.1;
       T.al = [-sw * 0.9, -D + idle]; T.ar = [-sw * 0.9, D - idle]; T.fl = [-elb, 0]; T.fr = [elb, 0];
     }
   }
   const k = Math.min(1, dt * 14), W = charWalk;
-  if (!W.q) { W.q = new THREE.Quaternion(); W.q2 = new THREE.Quaternion(); W.Y = V3(0, 1, 0); W.Z = V3(0, 0, 1); }
-  for (const n in c.bones) {
-    const B = c.bones[n], t = T[n] || [0, 0]; B.y += (t[0] - B.y) * k; B.z += (t[1] - B.z) * k;
-    B.b.quaternion.copy(B.q0).multiply(W.q.setFromAxisAngle(W.Y, B.y)).multiply(W.q2.setFromAxisAngle(W.Z, B.z));
+  if (!W.q) { W.q = new THREE.Quaternion(); W.e = new THREE.Euler(); }
+  for (const n in c.bones) {   // each bone: its rest pose, then turned by [Y, Z, X] (applied X, then Y, then Z)
+    const B = c.bones[n], t = T[n] || [0, 0]; B.y += (t[0] - B.y) * k; B.z += (t[1] - B.z) * k; B.x += ((t[2] || 0) - B.x) * k;
+    B.b.quaternion.copy(B.q0).multiply(W.q.setFromEuler(W.e.set(B.x, B.y, B.z)));
   }
   // the whole body: lean into a run, bob with each step, breathe when standing still
   c.lean += ((run ? 0.16 : sp > 0.4 ? 0.05 : 0) + (R.hold ? -0.04 : 0) - c.lean) * k;

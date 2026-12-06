@@ -140,7 +140,7 @@ function ballNetSend(dt) {
 function ballNetGet(m) {
   const b = BALLS.find(b => b.m && b.m.userData.bid === m.id); if (!b) return;
   if (b === BALL && BALL.held) return;   // it's in your hands
-  const U = b.m.userData; U.own = m.from; U.tp = V3(m.p[0], m.p[1], m.p[2]); U.tv = V3(m.v[0], m.v[1], m.v[2]); U.rh = m.h; U.rr = m.r; U.sentRest = false;
+  const U = b.m.userData; U.own = m.from; U.tp = V3(m.p[0], m.p[1], m.p[2]); U.fy = m.p[1] - BALL.R + 0.05;   // fy: the floor it's over (as the sender has it) U.tv = V3(m.v[0], m.v[1], m.v[2]); U.rh = m.h; U.rr = m.r; U.sentRest = false;
   b.v.copy(U.tv); b.rest = !!m.r;
 }
 // ---------- the basketball hoop on the spawn room's north wall: backboard, rim and net. The ball bounces off the rim and board; a basket says so ----------
@@ -231,8 +231,13 @@ function animBall(dt) {
   for (const b of BALLS) {
     const U = b.m && b.m.userData; if (!U) continue;
     if (net.on && U.own && U.own !== local.id && U.tp) {   // someone else has this ball moving: follow what they send
-      if (!U.rh && !U.rr) U.tp.addScaledVector(U.tv, dt);
-      b.m.position.lerp(U.tp, Math.min(1, dt * 14)); continue;
+      if (!U.rh && !U.rr) {   // between messages: guess where it's got to (falling, and never through the floor it's on)
+        U.tv.y -= 9.81 * dt; U.tp.addScaledVector(U.tv, dt);
+        const fl = floorAt(U.tp.x, U.tp.z, U.fy !== undefined ? U.fy : U.tp.y) + BALL.R; if (U.tp.y < fl) { U.tp.y = fl; U.tv.y = 0; }
+      }
+      b.m.position.lerp(U.tp, Math.min(1, dt * 14));
+      const fl = floorAt(b.m.position.x, b.m.position.z, U.fy !== undefined ? U.fy : b.m.position.y) + BALL.R; if (b.m.position.y < fl) b.m.position.y = fl;
+      continue;
     }
     if (!b.held && !b.rest) stepBall(b, dt);   // balls lying still (on the rack, or stopped) sleep
   }

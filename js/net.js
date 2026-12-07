@@ -8,6 +8,7 @@ function netSend(m, except) {
   for (const c of net.conns) if (c !== except && c.open) { try { c.send(m); } catch (e) {} }
 }
 // things you want the host to do (grab, throw, open, buy...). Solo: you are the host.
+const GAME_V = '20261206c';   // bump with each update (and the ?v= on the script tags in index.html): players on different versions are told to refresh
 function intent(m) { if (isHost()) hostIntent(local.id, m); else netSend(m); }
 function hostIntent(pid, m) {
   if (m.type && m.type.startsWith('f_')) { hostFactory(pid, m); return; }
@@ -50,7 +51,7 @@ function joinGame(code, done) {
   peer.on('open', id => {
     net.id = id; local.id = id;
     const c = peer.connect(PEER_PREFIX + net.code, { reliable: true });
-    c.on('open', () => { net.on = true; c.send({ type: 'hello', name: local.name, from: id }); netStatus('Joined lab <b>' + net.code + '</b>'); done && done(); });
+    c.on('open', () => { net.on = true; c.send({ type: 'hello', name: local.name, from: id, v: GAME_V }); netStatus('Joined lab <b>' + net.code + '</b>'); done && done(); });
     setupConn(c);
   });
   peer.on('error', e => netStatus(e.type === 'peer-unavailable' ? 'No lab with code ' + net.code + '.' : 'Co-op error: ' + e.type));
@@ -73,10 +74,12 @@ function onNet2(m, c) {
   switch (m.type) {
     case 'hello':
       if (!net.host) break;
-      c.send({ type: 'welcome', color: net.colors++ % SUIT_COLORS.length, items: snapItems(), shift: snapShift(), puddles: puddles.map(p => [p.x, p.z, p.s, p.foam ? 1 : 0, p.y || 0, p.water ? 1 : 0]), wb: wbSnap(), alarm: ALARM.on, lights: [FAC.lights, FAC.off] });
+      c.send({ type: 'welcome', color: net.colors++ % SUIT_COLORS.length, items: snapItems(), shift: snapShift(), puddles: puddles.map(p => [p.x, p.z, p.s, p.foam ? 1 : 0, p.y || 0, p.water ? 1 : 0]), wb: wbSnap(), v: GAME_V, alarm: ALARM.on, lights: [FAC.lights, FAC.off] });
       toast('🧪 ' + m.name + ' joined the lab!', 3);
+      if (m.v !== GAME_V) toast('⚠ ' + m.name + ' has an older version of the game · they should refresh the page', 6);
       break;
     case 'welcome':
+      if (m.v !== GAME_V) netStatus('⚠ The host has a different version of the game · both of you refresh the page');
       local.color = m.color; applyItems(m.items); applyShift(m.shift);
       { const k = m.color || 1, side = k % 2 ? 1 : -1; local.pos.x = SPAWN.x + side * 1.3 * Math.ceil(k / 2); local.pos.z = SPAWN.z + 0.6; }   // don't start inside the host: stand beside them
       for (const [x, z, s, foam, y, w] of m.puddles || []) addPuddle(x, z, s, foam, y || 0, !!w);

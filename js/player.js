@@ -162,18 +162,36 @@ function focusText() {
   return what + '<br><span class="k">E</span> ' + (f.cr ? 'pick up · <span class="k">F</span> pry it open' : f.t === 'zap' && !local.suit ? 'grab it (it zaps without a suit!)' : 'grab it (it wriggles!)');
 }
 
+// ---------- knocked flat (a basketball to the head): you tip over the way you were hit, slide, lie there, get back up ----------
+const RAG_T = 2.8;
+function ragAngle(e) {   // how far over you are (radians, pi/2 = flat on the floor) e seconds after the hit
+  if (e < 0.45) return Math.PI / 2 * (e / 0.45) * (e / 0.45);   // falling, faster and faster
+  if (e < 0.75) return Math.PI / 2 - Math.sin((e - 0.45) / 0.3 * Math.PI) * 0.12;   // a little bounce off the floor
+  if (e < RAG_T - 0.7) return Math.PI / 2;
+  const u = Math.min(1, (e - (RAG_T - 0.7)) / 0.7); return Math.PI / 2 * (1 - u * u * (3 - 2 * u));   // getting back up
+}
+function ragStart(vx, vz, s, by) {
+  if (local.ko > 0) return;
+  const l = Math.hypot(vx, vz) || 1;
+  if (!local.rag) { dropHeld(0.5); if (BALL.held) ballLetGo(1, 0); }   // whatever you had goes flying
+  local.rag = { t: RAG_T, e: 0, dx: vx / l, dz: vz / l };
+  local.push.x += vx / l * Math.min(4, s * 0.45); local.push.z += vz / l * Math.min(4, s * 0.45);
+  sfx.thud(); toast('🏀 BONK! ' + (by ? by + ' got you' : 'Hit by a ball'), 1.8);
+}
 // ---------- every frame ----------
 function updateLocal(dt) {
+  if (local.rag) { local.rag.t -= dt; local.rag.e += dt; if (local.rag.t <= 0) local.rag = null; }
   if (local.slipCool > 0) local.slipCool -= dt;
   if (local.ko > 0) {
     local.ko -= dt; if (local.ko <= 0) { local.ko = 0.001; wake(); }
     $('koT').textContent = Math.ceil(local.ko) + 's';
   }
-  const can = local.ko <= 0 && game.playing() && $('menu').style.display !== 'block' && !CAMVIEW.on;
+  const can = local.ko <= 0 && !local.rag && game.playing() && $('menu').style.display !== 'block' && !CAMVIEW.on;
   let f = 0, s = 0;
   if (can) { if (keys.KeyW || keys.ArrowUp) f += 1; if (keys.KeyS || keys.ArrowDown) f -= 1; if (keys.KeyA || keys.ArrowLeft) s -= 1; if (keys.KeyD || keys.ArrowRight) s += 1; }
+  if (can && typeof TOUCH !== 'undefined' && TOUCH.on) { f += TOUCH.f; s += TOUCH.s; }   // the thumb stick on a phone (js/touch.js)
   const it = heldItem(), heavy = (it && HAZ[it.t].heavy) || facHeavy();
-  local.run = !!(keys.ShiftLeft || keys.ShiftRight) && !heavy;
+  local.run = !!(keys.ShiftLeft || keys.ShiftRight || (typeof TOUCH !== 'undefined' && TOUCH.run)) && !heavy;
   let target = (f || s) ? (local.run ? 5.4 : 3.2) * (up.shoes ? 1.2 : 1) * (heavy ? 0.62 : 1) * (local.suit ? 0.85 : 1) * facSlow() : 0;
   const len = Math.hypot(f, s) || 1;
   const dx = (-Math.sin(local.yaw) * f + Math.cos(local.yaw) * s) / len, dz = (-Math.cos(local.yaw) * f - Math.sin(local.yaw) * s) / len;
@@ -210,6 +228,11 @@ function updateLocal(dt) {
   if (local.suit) { local.breathT -= dt; if (local.breathT <= 0) { local.breathT = 3.2; noise(1.1, 0.04, 500); } }
   // the camera
   if (local.ko > 0) { camera.position.set(p.x, p.y + 0.35, p.z); camera.rotation.set(-0.2, local.yaw, 1.2); }
+  else if (local.rag) {   // you go over: your eyes swing down the way you were knocked, the world rolls, then you get back up
+    const a = ragAngle(local.rag.e) / (Math.PI / 2), R = local.rag, side = R.dx * Math.cos(local.yaw) - R.dz * Math.sin(local.yaw), back = -(R.dx * -Math.sin(local.yaw) + R.dz * -Math.cos(local.yaw));
+    camera.position.set(p.x + R.dx * 1.3 * a, p.y + 1.62 - 1.35 * a, p.z + R.dz * 1.3 * a);
+    camera.rotation.set(local.pitch * (1 - a) + back * 0.9 * a, local.yaw, -side * 1.3 * a);
+  }
   else { camera.position.set(p.x, p.y + 1.62 + Math.sin(performance.now() / 120) * 0.02 * Math.min(1, local.speed / 3), p.z); camera.rotation.set(local.pitch, local.yaw, 0); }
   if (CAMVIEW.on && SEC_FEEDS[CAMVIEW.i]) { const F = SEC_FEEDS[CAMVIEW.i]; camera.position.copy(F.cam.position); camera.quaternion.copy(F.cam.quaternion); }
   // what you carry floats in front of you
@@ -272,11 +295,15 @@ function charWalk(c, R, dt) {
   }
   dt = Math.min(dt, 0.1); c.t += dt;
   const y = R.y || 0; if (dt > 0) c.vy += ((y - c.ly) / dt - c.vy) * Math.min(1, dt * 10); c.ly = y;
-  const air = Math.abs(c.vy) > 1.3 && !(R.ko > 0), sp = R.ko > 0 ? 0 : R.speed || 0, run = sp > 4;
+  const rag = R.rg && R.rg[0] > 0, air = !rag && Math.abs(c.vy) > 1.3 && !(R.ko > 0), sp = R.ko > 0 || rag ? 0 : R.speed || 0, run = sp > 4;
   c.ph += dt * sp * (run ? 2.0 : 2.4);
   const amt = Math.min(1, sp / 3), sw = Math.sin(c.ph) * amt * (run ? 0.95 : 0.6), D = 1.25;
   const T = {};   // the target pose: [Y, Z] for each bone
-  if (air) {   // jumping or falling: knees up, arms out
+  if (rag) {   // a ragdoll: arms fly up and flail as they go over, legs splay, then everything flops
+    const e = R.ragE || 0, fl = Math.max(0, 1 - e / 1.2), w = Math.sin(c.t * 13) * fl * 0.5;
+    T.al = [-0.4 + w, 0.3 + w]; T.ar = [0.4 - w, -0.3 + w]; T.fl = [-0.5, 0]; T.fr = [0.5, 0];
+    T.ul = [0.25, 0.5 + w * 0.6]; T.ur = [-0.25, -0.2 - w * 0.6]; T.ll = [0, -0.6]; T.lr = [0, -0.3];
+  } else if (air) {   // jumping or falling: knees up, arms out
     T.ul = [0, 0.7]; T.ur = [0, 0.4]; T.ll = [0, -1.1]; T.lr = [0, -0.7];
     T.al = [0, -0.5]; T.ar = [0, 0.5]; T.fl = [-0.4, 0]; T.fr = [0.4, 0];
   } else {
@@ -292,7 +319,7 @@ function charWalk(c, R, dt) {
       T.al = [-sw * 0.9, -D + idle]; T.ar = [-sw * 0.9, D - idle]; T.fl = [-elb, 0]; T.fr = [elb, 0];
     }
   }
-  const k = Math.min(1, dt * 14), W = charWalk;
+  const k = Math.min(1, dt * ((R.rg && R.rg[0] > 0) ? 7 : 14)), W = charWalk;   // floppier while ragdolled
   if (!W.q) { W.q = new THREE.Quaternion(); W.e = new THREE.Euler(); }
   for (const n in c.bones) {   // each bone: its rest pose, then turned by [Y, Z, X] (applied X, then Y, then Z)
     const B = c.bones[n], t = T[n] || [0, 0]; B.y += (t[0] - B.y) * k; B.z += (t[1] - B.z) * k; B.x += ((t[2] || 0) - B.x) * k;
@@ -332,8 +359,14 @@ function animSuit(S, R, dt) {
     charPlay(c, R.speed > 4 ? 'run' : R.speed > 0.4 ? 'walk' : 'idle');
     if (c.acts.walk && c.cur === 'walk') c.acts.walk.timeScale = clamp(R.speed / 2.2, 0.6, 1.6);
     if (!Object.keys(c.acts).length) charWalk(c, R, dt); else c.mixer.update(dt);
-    S.g.rotation.x = R.ko > 0 ? -Math.PI / 2 : 0;
-    S.g.position.set(R.x, (R.y || 0) + (R.ko > 0 ? 0.3 : 0), R.z); S.g.rotation.y = R.yaw + Math.PI;
+    S.g.rotation.set(R.ko > 0 ? -Math.PI / 2 : 0, R.yaw + Math.PI, 0);
+    S.g.position.set(R.x, (R.y || 0) + (R.ko > 0 ? 0.3 : 0), R.z);
+    if (R.rg && R.rg[0] > 0) {   // knocked flat: tip over the way they were hit, about their feet
+      if (R.ragE === undefined) R.ragE = RAG_T - R.rg[0]; else R.ragE += dt;
+      const ang = ragAngle(R.ragE), ax = V3(R.rg[2], 0, -R.rg[1]).normalize();   // the axis: flat on the floor, across the way they fall
+      S.g.quaternion.setFromAxisAngle(ax, ang).multiply(new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), R.yaw + Math.PI));
+      S.g.position.y += Math.sin(ang) * 0.12;
+    } else R.ragE = undefined;
     if (c === S.coat && R.ik && !(R.ko > 0)) charReach(S, c, R.ik);
     return;
   }

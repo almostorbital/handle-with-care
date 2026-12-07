@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Handle With Care</title>
 <style>
   :root { --ink: #f4f8ff; --dim: #9aa8b4; --hi: #ffd23f; --ok: #5fd85a; --bad: #ff5a4a; --panel: rgba(8, 14, 20, 0.86); }
@@ -42,6 +42,7 @@
   input { font: inherit; font-size: 17px; padding: 9px 12px; border-radius: 8px; border: 2px solid #2f5f8a; background: #0b1520; color: var(--ink); width: 180px; }
   .row { margin-top: 12px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; align-items: center; } .row button { margin-top: 0; }
   @media (max-width: 600px) { #help { display: none; } #hud { font-size: 14px; } }
+  @media (max-height: 500px) { .card { max-height: 100vh; overflow: auto; } .card h1 { font-size: 30px; } .card p { display: none; } #hud { font-size: 13px; padding: 8px 10px; } }   /* a phone on its side */
 </style>
 </head>
 <body>
@@ -113,5 +114,6 @@
 <script src="js/player.js"></script>
 <script src="js/net.js"></script>
 <script src="js/game.js"></script>
+<script src="js/touch.js"></script>
 </body>
 </html>

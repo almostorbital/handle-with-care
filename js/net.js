@@ -68,7 +68,7 @@ function setupConn(c) {
 }
 function onNet(m, c) { safe('network ' + m.type, () => onNet2(m, c)); }
 function onNet2(m, c) {
-  if (net.host && ['state', 'revive', 'bye', 'call', 'ball', 'wb'].includes(m.type)) netSend(m, c);   // pass it on
+  if (net.host && ['state', 'revive', 'bye', 'call', 'ball', 'wb', 'bonk'].includes(m.type)) netSend(m, c);   // pass it on
   switch (m.type) {
     case 'hello':
       if (!net.host) break;
@@ -84,8 +84,8 @@ function onNet2(m, c) {
     case 'state': {
       let R = remotes.get(m.id);
       if (!R) { R = { id: m.id, name: m.name, av: makeSuit(SUIT_COLORS[m.color % SUIT_COLORS.length]), tag: document.createElement('div') }; R.tag.className = 'tag'; R.tag.textContent = m.name; $('labels').appendChild(R.tag); remotes.set(m.id, R); }
-      Object.assign(R, { name: m.name, x: m.x, y: m.y, z: m.z, yaw: m.yaw, speed: m.speed, ko: m.ko, hold: m.hold, carry: m.carry, suit: m.suit });
-      PLAYERS.set(m.id, { id: m.id, name: m.name, x: m.x, y: m.y, z: m.z, speed: m.speed, ko: m.ko, suit: m.suit });
+      Object.assign(R, { name: m.name, x: m.x, y: m.y, z: m.z, yaw: m.yaw, speed: m.speed, ko: m.ko, rg: m.rg, hold: m.hold, carry: m.carry, suit: m.suit });
+      PLAYERS.set(m.id, { id: m.id, name: m.name, x: m.x, y: m.y, z: m.z, speed: m.speed, ko: m.ko, rag: m.rg ? m.rg[0] : 0, suit: m.suit });
       if (net.host && m.hold) hostHold(m.id, { id: m.hold, x: m.hx, y: m.hy, z: m.hz, ry: m.hry });
       break;
     }
@@ -97,6 +97,7 @@ function onNet2(m, c) {
     case 'shift': if (!net.host) applyShift(m.s); break;
     case 'fac': if (!net.host) facApply(m.s); break;
     case 'ball': ballNetGet(m); break;
+    case 'bonk': if (m.who === local.id) ragStart(m.v[0], m.v[1], m.s, m.by); break;
     case 'wb': wbApply(m.o); break;
     default: if (net.host) hostIntent(m.from, m);
   }
@@ -106,7 +107,7 @@ function sendState() {
   if (!net.on) return;
   const it = heldItem();
   netSend({ type: 'state', id: local.id, name: local.name, color: local.color, x: +local.pos.x.toFixed(2), y: +local.pos.y.toFixed(2), z: +local.pos.z.toFixed(2), yaw: +local.yaw.toFixed(2),
-    speed: +local.speed.toFixed(1), ko: local.ko, hold: local.hold, carry: FX.mine && FX.mine.p ? 2 : (local.hold || BALL.held || ROD.hand) ? 1 : 0, suit: local.suit, hx: it && it.x, hy: it && it.y, hz: it && it.z, hry: it && it.ry });
+    speed: +local.speed.toFixed(1), ko: local.ko, rg: local.rag ? [+local.rag.t.toFixed(2), +local.rag.dx.toFixed(2), +local.rag.dz.toFixed(2)] : 0, hold: local.hold, carry: FX.mine && FX.mine.p ? 2 : (local.hold || BALL.held || ROD.hand) ? 1 : 0, suit: local.suit, hx: it && it.x, hy: it && it.y, hz: it && it.z, hry: it && it.ry });
 }
 // where someone's hands should be: on the sides of a ball they hold, or on a rod either side of where they grip it (null: nothing to grip)
 function holdGrips(R) {
@@ -123,10 +124,10 @@ function holdGrips(R) {
 }
 function updateRemotes(dt) {
   for (const R of remotes.values()) {
-    R.ik = holdGrips(R);
+    R.ik = R.rg ? null : holdGrips(R);
     animSuit(R.av, R, dt);
     R.av.g.visible = Math.hypot(R.x - camera.position.x, R.z - camera.position.z) > 0.45 || Math.abs((R.y || 0) + 1.2 - camera.position.y) > 1.2;   // right on top of you: hide them, or you'd be looking at the inside of their head
-    const show = placeLabel(R.tag, V3(R.x, (R.ko > 0 ? 0.9 : R.y + 2.25), R.z));
+    const show = placeLabel(R.tag, V3(R.x, (R.ko > 0 ? 0.9 : R.rg && R.rg[0] > 0 ? R.y + 0.9 : R.y + 2.25), R.z));
     if (show) R.tag.textContent = R.ko > 0 ? '💫 ' + R.name + ' (hold E to help)' : R.name;
   }
 }

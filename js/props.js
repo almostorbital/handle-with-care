@@ -128,6 +128,19 @@ function animHeldBall(dt) {
   m.position.copy(hold); m.position.y = hold.y + (fl - hold.y) * s;
   BALL.spin = BALL.drib ? (BALL.spin || 0) - dt * 9 : 0; m.rotation.set(BALL.spin, yw, 0, 'YXZ');   // the same side always faces you
 }
+// a ball flying fast into another player knocks them flat (a ragdoll on everyone's screen: see ragStart / ragAngle in player.js)
+function ballBonk(b, p, v, r) {
+  if (!net.on) return; const sp = Math.hypot(v.x, v.y, v.z); if (sp < 4) return;
+  for (const P of PLAYERS.values()) {
+    if (P.id === local.id || P.ko > 0 || (P.rag > 0)) continue;
+    const py = P.y || 0; if (p.y < py - r || p.y > py + 1.9 + r) continue;
+    let nx = p.x - P.x, nz = p.z - P.z; const d = Math.hypot(nx, nz); if (d > 0.38 + r) continue;
+    b.bonk = b.bonk || {}; if (b.bonk[P.id] && performance.now() - b.bonk[P.id] < 1500) continue; b.bonk[P.id] = performance.now();
+    netSend({ type: 'bonk', who: P.id, v: [+v.x.toFixed(2), +v.z.toFixed(2)], s: +sp.toFixed(1), by: local.name });
+    if (d > 1e-4) { nx /= d; nz /= d; const vn = v.x * nx + v.z * nz; if (vn < 0) { v.x -= 1.6 * vn * nx; v.z -= 1.6 * vn * nz; } }   // it bounces off them
+    v.multiplyScalar(0.6); sfx.thud(); popup('BONK!', p.clone());
+  }
+}
 // co-op: whoever last touched a ball runs it and sends where it is, 15 times a second (and once more when it stops)
 function ballNetSend(dt) {
   if (!net.on || (ballNetSend.t = (ballNetSend.t || 0) - dt) > 0) return; ballNetSend.t = 1 / 15;
@@ -271,6 +284,7 @@ function stepBall(b, dt) {
     const ce = ballCeil(p.x, p.z, p.y, b);
     if (p.y + r > ce) { p.y = ce - r; if (v.y > 0) v.y = -v.y * 0.6; }   // the ceiling
     ballHoop(p, v, r, h, b);
+    ballBonk(b, p, v, r);
     doorPushBall(p, v, r);
   }
   const sp = Math.hypot(v.x, v.z); if (sp > 0.01) m.rotateOnWorldAxis(V3(v.z, 0, -v.x).normalize(), sp * dt / r);   // spin as it rolls

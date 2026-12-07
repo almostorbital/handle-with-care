@@ -477,14 +477,23 @@ LIGHT_SPOTS.forEach(([x, z, y, pw, pd], idx) => {
   const FX = { x, y, z, pw, pd, parts: [housing, lip, p], l, mat, tired: idx % 4 === 1 }; FIXTURES.push(FX);   // a few tired tubes flicker all the time
   for (const sg of [-1, 1]) { const cap = new THREE.Mesh(new THREE.BoxGeometry(long ? 0.06 : pw, 0.025, long ? pd : 0.06), capMat); cap.position.set(long ? x + sg * (pw / 2 - 0.03) : x, y - 0.08, long ? z : z + sg * (pd / 2 - 0.03)); scene.add(cap); FX.parts.push(cap); }
 });
+// which room each ceiling light belongs to (its wall switch turns it off); the stairwell's light goes with the locker room
+function lightRoom(x, y, z) {
+  const r = REG.find(q => x > q[1] - 0.01 && x < q[2] + 0.01 && z > q[3] - 0.01 && z < q[4] + 0.01 && (q[5] === 'ramp' || (y > q[5] && y < q[6] + 0.3)));
+  return !r ? '' : r[0] === 'RAMP' ? 'LOCKER ROOM' : r[0];
+}
+for (const F of FIXTURES) F.room = lightRoom(F.x, F.y, F.z);
+for (const l of CEIL_LIGHTS) l.userData.room = lightRoom(l.position.x, l.position.y + 0.4, l.position.z);
+FAC.off = {};   // rooms whose lights are switched off
+const lightOn = room => FAC.lights && !FAC.off[room];
 // ceiling lights stay on in an emergency, but every one of them flickers; tired tubes flicker a little all the time
 let LIGHTS_OUT = false;   // the alarm has cut the ceiling lights
 function animFlicker(dt) {
   const em = ALARM.on || BURN.count > 0 || BURN.t > 0;
   LIGHTS_OUT = false;   // the ceiling lights stay on through an alarm (they only flicker now and then, like always)
-  const on = FAC.lights && !LIGHTS_OUT;
+  const all = FAC.lights && !LIGHTS_OUT;
   for (const F of FIXTURES) {
-    let k = 1;
+    let k = 1; const on = all && !FAC.off[F.room];
     if (on) {   // every light flickers now and then; tired tubes often, and all of them hard in an emergency
       if (F.ft === undefined) { F.ft = rand(0, 2); F.fo = false; }
       F.ft -= dt;
@@ -496,8 +505,62 @@ function animFlicker(dt) {
     if (F.mat) F.mat.color.setScalar(on ? 0.35 + 0.65 * k : 0.12);
     if (F.mats) for (const m of F.mats) m.emissiveIntensity = on ? k : 0.05;
   }
-  const dim = on ? 1 : 0.03;
-  if (dim !== animFlicker.dim) { animFlicker.dim = dim; for (const l of CEIL_LIGHTS) if (!FIXTURES.some(F => F.l === l)) l.intensity = CEIL_I * l.userData.k * dim; for (const m of CEIL_MATS) m.emissive.setScalar(on ? 0.03 : 0.0); }
+  const key = all + JSON.stringify(FAC.off);
+  if (key !== animFlicker.key) { animFlicker.key = key; for (const l of CEIL_LIGHTS) if (!FIXTURES.some(F => F.l === l)) l.intensity = CEIL_I * l.userData.k * (all && !FAC.off[l.userData.room] ? 1 : 0.03); for (const m of CEIL_MATS) m.emissive.setScalar(all ? 0.03 : 0.0); }
+  for (const S of LIGHT_SW) {   // the switch levers: up = on
+    const want = S.room === '*' ? (FAC.lights && !Object.keys(FAC.off).length ? 1 : 0) : lightOn(S.room) ? 1 : 0;
+    S.lever.rotation.x += ((want ? -0.45 : 0.45) - S.lever.rotation.x) * Math.min(1, 0.016 * 25);
+    S.dot.material.color.setHex(want ? 0x40ff60 : 0xff7a20);
+  }
+}
+// ---------- light switches: one by the door in every room, and an ALL LIGHTS switch in the spawn room and the control room ----------
+const LIGHT_SW = [];
+const SW_TEX = canvasTex(128, 192, (c, W, H) => { c.fillStyle = '#ecebe4'; c.fillRect(0, 0, W, H); c.strokeStyle = '#b9b7ae'; c.lineWidth = 6; c.strokeRect(3, 3, W - 6, H - 6); c.fillStyle = '#d2d0c8'; c.fillRect(W / 2 - 22, H / 2 - 38, 44, 76); });
+const SW_ALL_TEX = canvasTex(192, 192, (c, W, H) => { c.fillStyle = '#f2c230'; c.fillRect(0, 0, W, H); c.fillStyle = '#1b1b1b'; c.font = 'bold 30px sans-serif'; c.textAlign = 'center'; c.fillText('ALL', W / 2, 40); c.fillText('LIGHTS', W / 2, H - 16); c.fillStyle = '#d2d0c8'; c.fillRect(W / 2 - 22, H / 2 - 38, 44, 76); });
+function lightSwitch(room, x, y, z, nx, nz) {
+  const big = room === '*', g = new THREE.Group(); g.position.set(x + nx * 0.142, y, z + nz * 0.142); g.rotation.y = Math.atan2(nx, nz);   // just proud of the painted stripe on the wall
+  const w = big ? 0.2 : 0.09, h = big ? 0.2 : 0.13;
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.012), [M(0xd8d6cf), M(0xd8d6cf), M(0xd8d6cf), M(0xd8d6cf), new THREE.MeshLambertMaterial({ map: big ? SW_ALL_TEX : SW_TEX }), M(0xd8d6cf)]);
+  plate.position.z = 0.006; g.add(plate);
+  const lever = new THREE.Group(); lever.position.z = 0.012; g.add(lever);
+  const tog = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.035 : 0.022, big ? 0.05 : 0.036, 0.03), M(0xf4f3ee)); tog.position.set(0, 0, 0.015); lever.add(tog);
+  const dot = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.004), new THREE.MeshBasicMaterial({ color: 0x40ff60 })); dot.position.set(0, -h / 2 + 0.014, 0.013); g.add(dot);   // a little glowing dot, so you can find it in the dark
+  g.userData.bare = true; scene.add(g); g.updateMatrixWorld(true);   // 'bare': the empty map keeps it
+  LIGHT_SW.push({ room, p: V3(x + nx * 0.16, y, z + nz * 0.16), n: V3(nx, 0, nz), lever, dot });
+}
+function buildLightSwitches(spot, solid) {
+  const readers = DOORS.flatMap(D => (D.readers || []).map(r => r.p));
+  for (const r of REG) {
+    const [name, x0, x1, z0, z1, fl] = r;
+    if (fl === 'ramp' || Math.min(x1 - x0, z1 - z0) < 1.6) continue;
+    if (!FIXTURES.some(F => F.room === name)) continue;   // no lights in here
+    const y = fl + 1.2, cands = [];
+    for (let sd = 0; sd < 4; sd++) {
+      const L = sd < 2 ? x1 - x0 : z1 - z0, nx = sd === 2 ? 1 : sd === 3 ? -1 : 0, nz = sd === 0 ? 1 : sd === 1 ? -1 : 0;
+      const wall = u => { const px = sd === 2 ? x0 : sd === 3 ? x1 : x0 + u, pz = sd === 0 ? z0 : sd === 1 ? z1 : z0 + u; return solid(px - nx * 0.05, y, pz - nz * 0.05); };
+      for (let u = 0.4; u <= L - 0.4; u += 0.05) {
+        const gapHi = u + 0.6 < L && !wall(u + 0.6), gapLo = u - 0.6 > 0 && !wall(u - 0.6);   // right beside a doorway or an opening
+        const sp = spot(r, sd, u, y); if (!sp) continue;
+        if (readers.some(q => Math.abs(q.y - y) < 1 && Math.hypot(q.x - sp[0], q.z - sp[1]) < 0.45)) continue;
+        cands.push({ sp, score: (gapHi ? 0 : gapLo ? 1 : 5) + Math.abs(L / 2 - u) * 0.001 });   // beside a doorway, on the side a sliding door doesn't slide into; else anywhere on a wall
+      }
+    }
+    if (!cands.length) continue;
+    cands.sort((a, b) => a.score - b.score);
+    const [px, pz, nx, nz] = cands[0].sp;
+    lightSwitch(name, px, y, pz, nx, nz);
+    if (name === 'SPAWN' || name === 'CONTROL ROOM') {   // the ALL LIGHTS switch, just along the wall from the room's own
+      for (const du of [-0.4, 0.4, -0.55, 0.55]) {
+        const qx = px + (nz ? du : 0), qz = pz + (nx ? du : 0), u = nz ? qx - x0 : qz - z0, sd = nz > 0 ? 0 : nz < 0 ? 1 : nx > 0 ? 2 : 3;
+        if (spot(r, sd, u, y)) { lightSwitch('*', qx, y, qz, nx, nz); break; }
+      }
+    }
+  }
+}
+function setRoomLight(room, on) {   // everyone: '*' = every room
+  if (room === '*') { FAC.lights = true; FAC.off = {}; if (!on) for (const r of REG) FAC.off[r[0]] = true; }
+  else { if (on) { delete FAC.off[room]; FAC.lights = true; } else FAC.off[room] = true; }
+  if (typeof sfx !== 'undefined') sfx.click();
 }
 const contamLight = new THREE.PointLight(0xff2010, 0, 25, 1.2); contamLight.position.set(0, 4, 0); scene.add(contamLight);
 
@@ -724,6 +787,7 @@ function buildAlarmGear(kp, cam) {
       got.push([cx, cz]); CEIL_SPEAKERS.push(V3(cx, ce, cz));
     }
   });
+  buildLightSwitches(spot, solid);
   buildConsole(); buildPhones(tryWall, used); buildPlant();
   for (let i = n0; i < scene.children.length; i++) scene.children[i].userData.keep = true;
 }
@@ -1300,7 +1364,7 @@ function ensureShadows() {   // once: walls and big things cast shadows, everyth
 let hemi = null, hemiC = null, shadowsReady = false;
 function alarmLights(dt) {
   if (!hemi) { hemi = scene.children.find(o => o.isHemisphereLight); hemiC = hemi && hemi.color.clone(); }
-  if (hemi) hemi.intensity = HEMI * (FAC.lights && !LIGHTS_OUT ? 1 : 0.35);
+  if (hemi) hemi.intensity = HEMI * (FAC.lights && !LIGHTS_OUT && Object.keys(FAC.off).length < REG.length ? 1 : 0.35);
   if (hemi) { const k = (ALARM.on || BURN.count > 0 || BURN.t > 0) ? 0.12 : 0; hemi.color.copy(hemiC).lerp(new THREE.Color(0xff3020), k); }
   if (!(ALARM.on || BURN.count > 0 || BURN.t > 0 || FAC.beaconTest)) { for (const S of BEACON_SPOTS) S.visible = false; return; }
   if (!shadowsReady) {   // first alarm: the beacon spotlights
@@ -1635,8 +1699,18 @@ function doorPushBall(p, v, r) {
     }
   }
 }
+const DOOR_LAST = new Map();   // where each other player was last frame
 function animDoors(dt) {
   animFlicker(dt); animAlarm(dt);
+  // the other players' positions arrive in steps (15 a second): push the doors from every point along the way they moved, like you do
+  const sweep = [];
+  for (const P of PLAYERS.values()) {
+    if (P.ko > 0) continue;
+    const L = P.id !== local.id && DOOR_LAST.get(P.id), y = (P.y || 0) + 0.9;
+    if (L && Math.hypot(P.x - L.x, P.z - L.z) < 2) { const n = Math.ceil(Math.hypot(P.x - L.x, P.z - L.z) / 0.06); for (let k = 1; k <= n; k++) sweep.push({ x: L.x + (P.x - L.x) * k / n, z: L.z + (P.z - L.z) * k / n, y, r: 0.32 }); }
+    else sweep.push({ x: P.x, z: P.z, y, r: 0.32 });
+    DOOR_LAST.set(P.id, { x: P.x, z: P.z });
+  }
   for (const D of DOORS) {
     let target;
     { target = 0; if (!D.locked && GOO.some(G => G.mode !== 'lab' && Math.hypot(G.x - D.home.x, G.z - D.home.z) < 2)) target = 1; if (!D.locked) for (const P of PLAYERS.values()) if (!(P.ko > 0) && Math.abs((P.y || 0) - D.y) < 1.5 && Math.hypot(P.x - D.home.x, P.z - D.home.z) < 1.7) target = 1; }
@@ -1647,7 +1721,7 @@ function animDoors(dt) {
       // (it knocks the leaf open with its speed). Left alone, a leaf swings slowly shut. Locked doors don't move
       const pushers = [];
       if (!D.locked) {
-        for (const P of PLAYERS.values()) if (!(P.ko > 0)) pushers.push({ x: P.x, z: P.z, y: (P.y || 0) + 0.9, r: 0.32 });
+        pushers.push(...sweep);
         if (typeof BALL !== 'undefined' && BALL.m && BALL.held) { const b = BALL.m.position; pushers.push({ x: b.x, z: b.z, y: b.y, r: BALL.R }); }   // a loose ball pushes from inside its own physics steps (doorPushBall)
 
         if (typeof facDoorPushers === 'function') facDoorPushers(D, pushers);   // a carried rod pushes them too

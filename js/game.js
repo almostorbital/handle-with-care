@@ -155,6 +155,7 @@ function handleEv(e) {
     case 'coreIn': coreInEv(e); break;
     case 'coreOut': coreOutEv(e); break;
     case 'shaft': shaftEv(e); break;
+    case 'light': setRoomLight(e.room, e.on); break;
     case 'alarm': setAlarm(e.on); toast(e.on ? '🚨 LOCKDOWN' : 'Lockdown over', 2.5); break;
     case 'lock': { const D = DOOR[e.id]; D.locked = e.on; if (e.on && D.heavy) D.want = 0; tone('square', e.on ? 300 : 700, e.on ? 200 : 900, 0.15, 0.15); if (Math.hypot(D.home.x - me.x, D.home.z - me.z) < 10 || inRoom('CONTROL ROOM', me.x, me.z)) toast((e.on ? '🔒 ' : '🔓 ') + D.name + (e.on ? ' locked' : ' unlocked'), 2); break; }
     case 'heavy': DOOR.contam.want = e.open; noise(1.2, 0.3, 150); break;

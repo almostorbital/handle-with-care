@@ -142,6 +142,9 @@ function ballBonk(b, p, v, r) {
   }
 }
 // co-op: whoever last touched a ball runs it and sends where it is, 15 times a second (and once more when it stops)
+function ballPunch(b, f) {   // punched: it flies off the way you punched (and it's yours now, so everyone sees it go)
+  b.rest = false; b.m.userData.own = local.id; b.m.userData.sentRest = false; b.v.set(f.x * 9, 3.2, f.z * 9); sfx.whoosh();
+}
 function ballNetSend(dt) {
   if (!net.on || (ballNetSend.t = (ballNetSend.t || 0) - dt) > 0) return; ballNetSend.t = 1 / 15;
   for (const b of BALLS) {

@@ -23,12 +23,13 @@ if (TOUCH.on) {
   document.head.appendChild(css);
   const ui = document.createElement('div'); ui.id = 'touchui';
   ui.innerHTML = '<div class="stick"><div class="nub"></div></div>' +
-    [['use', 'USE', 4, 30], ['throw', 'THROW', 22, 14], ['drop', 'DROP', 4, 12], ['jump', 'JUMP', 24, 34]]
+    [['use', 'USE', 4, 30], ['throw', 'THROW', 22, 14], ['drop', 'DROP', 4, 12], ['jump', 'JUMP', 24, 34], ['punch', 'PUNCH', 40, 12]]
       .map(([id, t, r, b]) => `<div class="btn" data-b="${id}" style="right:${r}vmin;bottom:${b}vmin">${t}</div>`).join('');
   document.body.appendChild(ui);
   const stick = ui.querySelector('.stick'), nub = ui.querySelector('.nub');
   const press = (b, down) => {
     if (b === 'use' || b === 'drop' || b === 'jump') touchKey({ use: 'KeyE', drop: 'KeyQ', jump: 'Space' }[b], down);
+    if (b === 'punch' && down) { if (punchOk()) punch(); else openCrate(); }
     if (b === 'throw') {
       if (down) { BOARD.down = 1; throwHeld(); }   // the same as a left click: throw, power up a shot, spray the hose, or write
       else { BOARD.down = 0; BOARD.last = null; ballShoot(); if (FX.spray) facClick(false); }
